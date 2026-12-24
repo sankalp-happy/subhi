@@ -1,0 +1,4 @@
+{
+  "traceweave": {"path": "~/projects/traceweave-harness", "adapter": "traceweave", "name": "TraceWeave"},
+  "my-app": "~/projects/my-app"
+}

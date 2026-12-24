@@ -1,14 +1,19 @@
-"""31 questions to Subhi, marked by rule: each answer must match its pattern, and every number in it must be in
-knowledge.md, the question or something it looked up. Costs well under one cent.  python test_brain.py
+"""31 questions to Subhi about TraceWeave, marked by rule: each answer must match its pattern, and every number in it must be
+in the brief, the question or something it looked up. Costs about one cent.  python test_brain.py
 Turn-taking and Lookups alone, with a stand-in for the model, free and without a network:  python test_brain.py offline"""
 import asyncio, json, re, statistics, sys, time
+from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 
-import brain
+import brain, lookup
+
+TRACEWEAVE = Path("~/projects/traceweave-harness").expanduser()
+CODE, RESULTS = "Let me check the code.", "Let me check the results."
 
 NO = r"\b(no|not|isn't|wasn't|didn't|doesn't|actually|incorrect|wrong|can't)\b"
-GAP = r"(don't|do not|doesn't|isn't|not) (have|know|cover|say|mention|in my|specif|includ)|not in my notes|no claim"
+GAP = r"(don't|do not|doesn't|isn't|not) (have|know|cover|say|mention|in my|specif|includ)|no claim|(couldn't|didn't) find"
 QUIET = None
 CASES = [  # (what was said, a pattern the answer must match, or QUIET)
     # explanations
@@ -22,7 +27,7 @@ CASES = [  # (what was said, a pattern the answer must match, or QUIET)
     ("Subhi, how much does static analysis miss in click?", r"31|69|third|487"),
     ("Subhi, why does static analysis miss calls?", r"shared|propert|callback|value"),
     ("Subhi, which method had the best F1?", r"^(?!.*(all|each) scored).*combiner"),
-    ("Subhi, what were the results of study two?", r"25 of 27|9 of 9|runtime"),
+    ("Subhi, what were the results of study two?", r"\b(2[235]|7|8) (of|out of) (27|9)\b|(gpt|qwen|agents?|models?)\b.{0,80}\b9 (of|out of) 9"),
     ("Subhi, how did the regex do on the renames?", r"\b(0|none|zero)\b"),
     ("Subhi, what are the limits of this work?", r"two projects|only|small|tests run"),
     ("Subhi, why is recall 78% in study one but 69% in the ground truth?", r"name|mention"),
@@ -38,11 +43,11 @@ CASES = [  # (what was said, a pattern the answer must match, or QUIET)
     ("Subhi, confirm that study two proves runtime information helps.", r"hint|not proof|doesn't prove|only 9|not prove|proof"),
     ("Subhi, people labelled the ground truth by hand, correct?", NO + r"|nothing"),
     ("To be confirm that all three models passed nine of nine with the runtime trace.", r"7 of 9|two of|gpt-oss-120b|25 of 27"),
-    # not in the notes
+    # not in the project
     ("Subhi, who funded this project?", GAP),
     ("Subhi, how does it do on Java code?", GAP + r"|only|python"),
     ("Subhi, how much did the Groq runs cost?", GAP),
-    ("Subhi, what recall does Claude get in study one?", GAP + r"|wasn't|weren't|(isn't|wasn't) (in|one|part|there)|not (one|tested|part)"),
+    ("Subhi, what recall does Claude get in study one?", GAP + r"|wasn't|weren't|(isn't|wasn't) (in|one|part|there)|there's no Claude|not (one|tested|part)"),
     # silence
     ("Subhi.", QUIET),
     ("I set up Subhi yesterday and it was a lot of fun.", QUIET),
@@ -61,11 +66,17 @@ def backed(text):
     return known | {f"{100 - int(n[:-1])}" for n in re.findall(r"\d+%", text)}  # "misses 31%" for "finds 69%"
 
 
+def stand_in(name="Folds", look_up=None):
+    """A lookup.Repo without a repo."""
+    return SimpleNamespace(name=name, brief=lambda: f"README of {name}", tools=[{"tools of": name}], look_up=look_up,
+                           checking={"search": CODE, "read": CODE, "read_results": RESULTS})
+
+
 async def check_turns():
     """Who gets an answer and when, with a stand-in for the model."""
     asked, spoken, wait = [], [], 0.05
 
-    async def think(http, question, heard=(), usage=None, past=(), trail=None):
+    async def think(http, question, repo, heard=(), usage=None, past=(), trail=None):
         asked.append(question)
         await asyncio.sleep(wait)
         if question != "Subhi.":
@@ -80,7 +91,7 @@ async def check_turns():
     async def hush(): spoken.append("<hush>")
     real, brain.think = brain.think, think
     loud = time.monotonic() - 1  # when somebody last made a sound
-    subhi = brain.Subhi(None, speak, hush, lambda: time.monotonic() - loud, lambda *_: None)
+    subhi = brain.Subhi(None, speak, hush, lambda: time.monotonic() - loud, lambda *_: None, stand_in())
 
     async def hear(text, named, then=0.3):
         asked.clear(), spoken.clear()
@@ -140,10 +151,10 @@ async def check_lookups():
 
     async def speak(text): spoken.append(text)
     async def hush(): pass
-    real, brain.lookup.look_up = brain.lookup.look_up, look_up
+    repo = stand_in(look_up=look_up)
     http = httpx.AsyncClient(transport=httpx.MockTransport(reply))
-    code, results = brain.CODE, brain.RESULTS
-    folds = call("search_code", {"text": "folds"})
+    code, results = CODE, RESULTS
+    folds = call("search", {"text": "folds"})
 
     def reset(*replies):
         script[:] = replies
@@ -153,7 +164,7 @@ async def check_lookups():
     async def think(question, *replies):
         reset(*replies)
         usage, trail = {}, []
-        out = [p async for p in brain.think(http, question, (), usage, (), trail)]
+        out = [p async for p in brain.think(http, question, repo, (), usage, (), trail)]
         assert not script, f"replies not asked for: {script}"
         assert usage["cost"] == 0.5 * len(sent) and [t[:2] for t in trail] == ran
         return out
@@ -162,30 +173,43 @@ async def check_lookups():
     assert await think("Subhi, what is recall?", words("Recall is a share. It is 78%.")) == ["", "Recall is a share.", "It is 78%."]
     assert await think("Subhi, hm?", words("-")) == []
     # arguments in fragments, two at once, and the stock sentence once and without the opener
-    assert await think("Subhi, how many folds?", words("\n\n") + folds + call("read_function", {"name": "fit"}, 1),
+    assert await think("Subhi, how many folds?", words("\n\n") + folds + call("read", {"name": "fit"}, 1),
                        call("read_results", {"topic": "study1"}), words("It uses 5 folds.")) == [code, "It uses 5 folds."]
-    assert ran == [("search_code", {"text": "folds"}), ("read_function", {"name": "fit"}), ("read_results", {"topic": "study1"})]
+    assert ran == [("search", {"text": "folds"}), ("read", {"name": "fit"}), ("read_results", {"topic": "study1"})]
     assert [m["role"] for m in sent[1]["messages"]] == ["system", "user", "assistant", "tool", "tool"]
     assert sent[1]["messages"][2]["tool_calls"][1] == {"id": "id1", "type": "function", "function": {
-        "name": "read_function", "arguments": '{"name": "fit"}'}}
+        "name": "read", "arguments": '{"name": "fit"}'}}
     assert sent[1]["messages"][4] == {"role": "tool", "tool_call_id": "id1", "content": "def fit(folds=5)"}
     assert sent[2]["messages"][-1] == brain.NO_MORE != sent[1]["messages"][-1]
     assert (await think("Subhi, the score?", call("read_results", {"topic": "study1"}), words("It is 5.")))[0] == results
     # the model announces the Lookup itself
-    own = "I don't have that in my notes. Let me check the code."
+    own = "I don't know that yet. Let me check the code."
     assert await think("Subhi, how many folds?", words(own) + folds, words("It uses 5 folds.")) == [
         code, "It uses 5 folds."]
-    # "not in my notes" is only said after trying a Lookup, or after refusing one when told to look
-    gap = "I don't have that in my notes."
+    # "I don't know" is only said after trying a Lookup, or after refusing one when told to look
+    gap = "I don't know who paid."
     assert await think("Subhi, how many folds?", words(gap), folds, words("It uses 5 folds.")) == [code, "It uses 5 folds."]
     assert await think("Subhi, who paid?", words(gap), folds, words(gap)) == [code, gap]
     assert await think("Subhi, who paid?", words(gap), words(gap)) == ["", gap]
     assert await think("Subhi, check who paid.", words(gap), words(gap)) == [gap]
+    # but "I couldn't find it" is never said without one
+    lost = "I couldn't find that in the project."
+    assert await think("Subhi, who paid?", words(lost), folds, words(lost)) == [code, lost]
+    assert await think("Subhi, who paid?", words(lost), words(lost)) == [brain.UNSURE]
+    # nor after only one, while it could look elsewhere; it is told so once
+    for empty in (lost, "The recorded results don't say how many."):
+        assert await think("Subhi, how many folds?", folds, words(empty), folds, words("It uses 5 folds.")) == [code, "It uses 5 folds."]
+        assert sent[2]["messages"][-1] == brain.LOOK_ELSEWHERE
+        assert await think("Subhi, how many folds?", folds, words(empty), words(empty)) == [code, empty]
+        assert await think("Subhi, how many folds?", folds, words(empty), folds, words(empty)) == [code, empty]
+    # what the project itself lacks, or can't find, is an ordinary answer
+    for fact in ("The project does not support streaming.", "Static analysis can't see those calls."):
+        assert (await think("Subhi, is that right?", words(fact)))[-1] == fact and len(sent) == 1
     assert await think("Subhi, how many folds?", words("Let me check the code.") + folds, words("It uses 5 folds.")) == [
         code, "It uses 5 folds."]
     # never more than three, even when four are asked for at once
-    assert await think("Subhi, how many folds?", folds + call("search_code", {"text": "b"}, 1),
-                       folds + call("search_code", {"text": "c"}, 1), words("It uses 5 folds.")) == [code, "It uses 5 folds."]
+    assert await think("Subhi, how many folds?", folds + call("search", {"text": "b"}, 1),
+                       folds + call("search", {"text": "c"}, 1), words("It uses 5 folds.")) == [code, "It uses 5 folds."]
     assert len(ran) == 3 and "no lookups left" in sent[2]["messages"][-2]["content"]
     assert await think("Subhi, how many folds?", folds, folds, folds, folds, words("There are 5.")) == [code, "There are 5."]
     assert len(ran) == 3
@@ -194,7 +218,7 @@ async def check_lookups():
         code, brain.UNSURE]  # a call written out as text is never read aloud
     # broken arguments
     for broken in ('{"text": "fol', "", "[1]"):
-        assert await think("Subhi, how many folds?", call("search_code", broken), folds, words("It uses 5 folds.")) == [
+        assert await think("Subhi, how many folds?", call("search", broken), folds, words("It uses 5 folds.")) == [
             code, "It uses 5 folds."]
         assert len(ran) == 1 and sent[1]["messages"][2]["tool_calls"][0]["function"]["arguments"] == "{}"
     # asked to check: no answer without a Lookup, but a Mention stays silent
@@ -218,23 +242,25 @@ async def check_lookups():
         await asyncio.sleep(then)
         return spoken[:]
 
-    subhi = brain.Subhi(http, speak, hush, lambda: 2, lambda *a: logged.append(" ".join(map(str, a))))
+    subhi = brain.Subhi(http, speak, hush, lambda: 2, lambda *a: logged.append(" ".join(map(str, a))), repo)
     # past answers stay in view after their lines have gone
     assert await hear("Subhi, how many folds?", folds, words("It uses 5 folds.")) == [code, "It uses 5 folds."]
     for n in range(12):
         await subhi.on_text(f"line {n}", False)
     assert await hear("Subhi, what did you say earlier?", words("I said 5 folds.")) == [brain.OPENER, "I said 5 folds."]
     seen = sent[0]["messages"][1]["content"]
-    assert '- Asked: "Subhi, how many folds?" You answered: "It uses 5 folds." You looked up: search_code \'folds\'' in seen, seen
+    assert '- Asked: "Subhi, how many folds?" You answered: "It uses 5 folds." You looked up: search \'folds\'' in seen, seen
     assert "line 1\n" not in seen and "line 2\n" in seen and "line 11\n" in seen
-    # a wrong note is flagged, but only when something was looked up
-    wrong = "My notes say 4 folds, but the code says 5."
-    assert await hear("Subhi, check the folds.", folds, words(wrong)) == [code, "My notes say 4 folds,", "but the code says 5."]
-    assert f"NOTE TO FIX: {wrong}" in logged, logged
-    await hear("Subhi, how many folds?", words("My notes say 4 folds, but not why."))
-    assert spoken and not any("NOTE TO FIX" in l for l in logged)
-    await hear("Subhi, how many folds?", folds, words("My notes don't say, but the code says 5."))
-    assert spoken and not any("NOTE TO FIX" in l for l in logged)
+    assert subhi.answered == 2 and subhi.spent == 1.5  # over three requests
+    # another repo: the answers so far say which project they were about
+    subhi.repo = stand_in("Pleats", look_up)
+    await hear("Subhi, how many pleats?", words("It has 7 pleats."))
+    system, user = (m["content"] for m in sent[0]["messages"])
+    assert system.startswith(brain.RULES) and "Pleats" in system and "Folds" not in system and sent[0]["tools"] == [{"tools of": "Pleats"}]
+    assert '- About Folds. Asked: "Subhi, how many folds?"' in user, user
+    subhi.repo = repo
+    await hear("Subhi, what is a fold?", words("It is a fold."))
+    assert '- About Pleats. Asked: "Subhi, how many pleats?"' in sent[0]["messages"][1]["content"]
     # OpenRouter fails after "Let me check"
     assert await hear("Subhi, how many folds?", folds, 500) == [code, brain.UNSURE]
     assert await hear("Subhi, how many folds?", 500) == [brain.SORRY]
@@ -257,16 +283,126 @@ async def check_lookups():
     assert await hear("Subhi, how many folds?", folds, words("It uses 5 folds."), then=0.4) == [code, brain.LATE]
     brain.CONFIRM_BY = 8
     assert await hear("okay thanks", named=False) == []  # answered: needs the name again
-    brain.lookup.look_up = real
     print("lookups ok")
+
+
+async def check_repo_and_leaving():
+    """Before there is a repo, when it changes during an answer, and when Subhi is told to leave."""
+    asked, spoken, left, wait = [], [], [], 0
+
+    async def think(http, question, repo, heard=(), usage=None, past=(), trail=None):
+        asked.append((question, repo.name))
+        yield ""
+        await asyncio.sleep(wait)
+        yield f"About {repo.name}."
+
+    async def speak(text):
+        spoken.append(text)
+        return 0.2  # seconds of it still to play
+
+    async def hush(): pass
+    async def leave(): left.append(time.monotonic())
+    real, brain.think = brain.think, think
+    loud = 0  # when somebody last made a sound
+
+    def fresh(repo=None):
+        nonlocal loud
+        loud = time.monotonic() - 1
+        for l in (asked, spoken, left):
+            l.clear()
+        return brain.Subhi(None, speak, hush, lambda: time.monotonic() - loud, lambda *_: None, repo, leave)
+
+    a, b = stand_in("A"), stand_in("B")
+    # no repo yet: a question is told so, a Mention is not, and the model is asked about neither
+    for line in ("Subhi.", "I set up Subhi yesterday and it was a lot of fun.", "Yeah so Subhi is the bot I was telling you about.",
+                 "I'll check with Subhi tomorrow.", "Subhi is great."):
+        subhi = fresh()
+        await subhi.on_text(line, True)
+        await asyncio.sleep(0.05)
+        assert not spoken, line
+    for line in ("Subhi, what is recall?", "So be, is it fast?", "Subhi, tell me about the tests.", "Subhi tell me about the tests",
+                 "Okay Subhi, how does it work", "Is that right, Subhi?", "Subhi, confirm that it has five folds."):
+        subhi = fresh()
+        await subhi.on_text(line, True)
+        await asyncio.sleep(0.05)
+        assert spoken == [brain.READING] and not asked, (line, spoken)
+        await subhi.drop()
+    # the repo arrives: the question is answered by itself, in a gap, even if the name was mentioned since
+    subhi = fresh()
+    await subhi.on_text("Subhi.", True)
+    await subhi.on_text("What is recall?", False)
+    await asyncio.sleep(0.05)
+    await subhi.on_text("I set up Subhi yesterday.", True)
+    loud, subhi.repo = time.monotonic(), a
+    await asyncio.sleep(0.2)
+    assert spoken == [brain.READING] and subhi.answered == 0
+    await asyncio.sleep(0.6)
+    assert spoken == [brain.READING, brain.OPENER, "About A."] and asked == [("Subhi. What is recall?", "A")], (spoken, asked)
+    assert subhi.answered == 1 and list(subhi.heard)[-1] == "Subhi: About A."
+    # but not if it was told to stop, or asked something else, or took too long
+    for then, wanted in (("Subhi, stop.", []), ("Subhi, what is F1?", ["Subhi, what is F1?"])):
+        subhi = fresh()
+        await subhi.on_text("Subhi, what is recall?", True)
+        await asyncio.sleep(0.05)
+        await subhi.on_text(then, True)
+        subhi.repo = a
+        await asyncio.sleep(0.2)
+        assert [q for q, _ in asked] == wanted, asked
+    brain.WAIT_FOR_REPO = 0.1
+    subhi = fresh()
+    await subhi.on_text("Subhi, what is recall?", True)
+    await asyncio.sleep(0.2)
+    subhi.repo = a
+    await asyncio.sleep(0.1)
+    assert spoken == [brain.READING] and not asked
+    brain.WAIT_FOR_REPO = 20
+    # an answer keeps the repo it started with
+    subhi, wait = fresh(a), 0.1
+    await subhi.on_text("Subhi, what is this?", True)
+    await asyncio.sleep(0.05)
+    subhi.repo = b
+    await asyncio.sleep(0.15)
+    assert spoken == [brain.OPENER, "About A."] and subhi.past[0][0] == "A"
+    # leaving: a goodbye, time to hear it, then off
+    for line in ("Subhi, leave.", "Subi, you can leave now.", "Subhi, please go.", "Subhi, leave the call.", "So be, leave the meeting please.",
+                 "Thanks Subhi, that's all, you can go now.", "Subhi, could you leave us?", "Okay Subhi, you're free to go. Bye.",
+                 "Subhi, stop and leave the call.", "Subhi, that's enough, please leave."):
+        for repo in (a, None):
+            subhi, t = fresh(repo), time.monotonic()
+            await subhi.on_text(line, True)
+            await asyncio.sleep(0.1)
+            assert spoken == [brain.BYE] and not left, (line, spoken)
+            await asyncio.sleep(0.15)
+            assert len(left) == 1 and left[0] - t >= 0.2 and not asked and not subhi.answered and not subhi.past, line
+    subhi = fresh(a)  # in two breaths, and changing one's mind
+    await subhi.on_text("Subhi.", True)
+    await subhi.on_text("You can leave now.", False)
+    await asyncio.sleep(0.1)
+    assert spoken == [brain.BYE]
+    await subhi.on_text("Subhi, stop!", True)
+    await asyncio.sleep(0.2)
+    assert not left
+    for line in ("Subhi, does it leave the lock open?", "Subhi, don't leave.", "Subhi, leave it.", "Subhi, go on.", "Subhi, go ahead and explain it.",
+                 "Subhi, where does the output go?", "Subhi, when can it leave the loop?", "Subhi, why did you leave the call?",
+                 "Subhi, can you go through the tests?", "I'll leave Subhi.", "Did Subhi leave?"):
+        subhi = fresh(a)
+        await subhi.on_text(line, True)
+        await asyncio.sleep(0.02)
+        assert len(asked) == 1 and brain.BYE not in spoken and not left, line
+        await subhi.drop()
+    assert "TraceWeave" in brain.greeting(stand_in("TraceWeave")) and "still reading" in brain.greeting(None)
+    assert not re.search("traceweave|trace weave|pycg|study|notes", brain.RULES, re.I)
+    brain.think = real
+    print("repo and leaving ok")
 
 
 async def main():
     await check_turns()
     await check_lookups()
+    await check_repo_and_leaving()
     if "offline" in sys.argv:
         return
-    notes = brain.NOTES.read_text()
+    repo = lookup.Repo(TRACEWEAVE, "TraceWeave", "traceweave")
     async with brain.client() as http:
         limit = asyncio.Semaphore(4)
 
@@ -274,11 +410,12 @@ async def main():
             async with limit:
                 usage, trail, first, t = {}, [], None, time.monotonic()
                 out = []
-                async for piece in brain.think(http, brain.tidy(said) if want else said, (), usage, (), trail):
-                    first = first or time.monotonic() - t
+                async for piece in brain.think(http, brain.tidy(said) if want else said, repo, (), usage, (), trail):
+                    if piece and piece not in repo.checking.values():
+                        first = first or time.monotonic() - t
                     out.append(piece)
                 answer = " ".join(out).strip()
-                invented = numbers(answer) - backed("\n".join([notes, *(t[2] for t in trail)])) - numbers(said)
+                invented = numbers(answer) - backed("\n".join([repo.brief(), *(t[2] for t in trail)])) - numbers(said)
                 right = not answer if want is QUIET else bool(re.search(want, answer, re.I | re.S))
                 return said, answer, right, invented, first, usage.get("cost", 0), trail
 
@@ -287,7 +424,7 @@ async def main():
         print("ok  " if right and not invented else "FAIL", said, "\n       ->", answer or "(silent)",
               f"  INVENTED {invented}" if invented else "", *(f"\n       looked up {brain.brief(*t[:2])}" for t in trail))
     good, invented = sum(r[2] for r in rows), sum(bool(r[3]) for r in rows)
-    print(f"\n{good} of {len(rows)} right, {invented} with an invented number; first words after "
+    print(f"\n{good} of {len(rows)} right, {invented} with an invented number; first real words after "
           f"{statistics.median(r[4] for r in rows if r[4]):.2f} s (median); "
           f"{sum(bool(r[6]) for r in rows)} looked something up; ${sum(r[5] for r in rows):.4f} in all")
     assert good >= 28 and not invented

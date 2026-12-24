@@ -1,6 +1,6 @@
 # Subhi
 
-An AI participant in a Google Meet call that answers spoken questions about one project, using only that project's own material.
+An AI participant in a Google Meet call that answers spoken questions about a project, using only that project's own material.
 
 ## Language
 
@@ -17,19 +17,19 @@ Any human on the call, including the **Host**. Every Speaker may address the **A
 _Avoid_: User, caller, attendee
 
 **Subject Project**:
-The single project the **Agent** knows about.
+The one project the **Agent** is answering about at the moment. The **Host** chooses it for a call and may change it during the call.
 _Avoid_: Knowledge base, repo, context
 
 **Source**:
 A document or result belonging to the **Subject Project** that the **Agent** is allowed to rely on and name aloud.
 _Avoid_: Context, data, reference
 
-**Notes**:
-The short summary of the **Subject Project** the **Agent** has in mind for every **Address**. A **Lookup** outranks the Notes.
-_Avoid_: Knowledge base, context, memory
+**Brief**:
+What the **Agent** has in mind for every **Address**: how the **Subject Project** introduces itself, and what files it has.
+_Avoid_: Notes, knowledge base, summary, memory
 
 **Lookup**:
-A check the **Agent** makes in the **Subject Project**'s code or recorded results while answering an **Address**. Code settles how something works; recorded results settle numbers. The Agent never says it checked something without one.
+A check the **Agent** makes in the **Subject Project** while answering an **Address**. Where the project's own documents and its code disagree, the code is right. The Agent never says it checked something without one.
 _Avoid_: Tool call, search, fetch
 
 ### Talking to the Agent

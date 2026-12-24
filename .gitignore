@@ -4,3 +4,5 @@ profile/
 .env
 __pycache__/
 .DS_Store
+repos.json
+last_repo.json
