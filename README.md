@@ -8,6 +8,10 @@ POST /call   {"meet": "https://meet.google.com/abc-defg-hij", "repo": "traceweav
 
 ![Subhi's page during a call: its state, the live transcript, and a box to type a question](docs/page-desktop.png)
 
+Subhi is the sun: low while it is free, rising as it joins, and its rings move when somebody speaks.
+
+<img src="docs/page-send.png" width="560" alt="The page before a call: Subhi is free, a box for the Meet link and a choice of project"> <img src="docs/page-phone.png" width="184" alt="The page on a phone while Subhi waits to be let in, with what to say to it">
+
 Status on 25 December 2026: joining, hearing and being heard are confirmed in a real Meet call. Being sent by the page or a request, and answering, work in a simulated call and have not yet been confirmed in a real one or from a real phone.
 
 Words such as Address, Mention, Correction and Gap have exact meanings here: see [GLOSSARY.md](GLOSSARY.md).
@@ -121,6 +125,7 @@ Meet page ──► hook.js ──► ears.swift ──► brain.py ──► Op
 | `subhi`, `cli.py` | the commands |
 | `server.py` | the requests, the token, the monthly budget, one call at a time |
 | `page.html`, `icon.png`, `manifest.json` | the page, and its icon and name on a phone's home screen |
+| `font/` | the page's typeface, Familjen Grotesk, under its own open licence (`font/OFL.txt`) |
 | `call.py` | browser, joining, leaving, connecting the parts |
 | `repos.py` | turns a saved name or a link into a local folder, and deletes downloads afterwards |
 | `lookup.py` | read-only access to any git repo: the brief, the quick search and the Lookups |
@@ -155,7 +160,7 @@ With each question, the README's opening, the file list, what the quick search f
 
 ## How it is kept safe
 
-- **The service** listens on this Mac only, wants the token for every request except the page itself, its icon and its name, and refuses requests from any web page but its own. Tailscale is what lets your own devices in.
+- **The service** listens on this Mac only, wants the token for every request except the page itself, its typeface, icon and name, and refuses requests from any web page but its own. Tailscale is what lets your own devices in.
 - **Pairing.** A device gets the token by typing a 6-digit code that works once, for 10 minutes and 5 tries. A paired device can put Subhi in a call, read what it hears and spend your credit. To unpair them all, delete the `SUBHI_TOKEN` line from `.env` and start again.
 - **The page** shows everything from a call or a repo as plain text, and may load nothing from anywhere else.
 - **The bill** stops at `SUBHI_BUDGET` dollars a month (in `.env`, $1 if missing). It can be passed by a cent or so, and calls started by hand don't count.

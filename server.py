@@ -17,6 +17,7 @@ HERE = Path(__file__).resolve().parent
 ENV = HERE / ".env"
 # What anyone who can reach us may read, so nothing secret goes in these. No other file is ever served.
 FILES = {"/": ("page.html", "text/html; charset=utf-8"), "/icon.png": ("icon.png", "image/png"),
+         "/font.woff2": ("font/familjen-grotesk.woff2", "font/woff2"),
          "/manifest.json": ("manifest.json", "application/manifest+json")}
 LEDGER = HERE / "build/calls.jsonl"  # when, minutes, questions and cost of each call, and nothing about what was said
 PORT = 8787  # not 8765: that is where TraceWeave shows its results page
@@ -260,7 +261,7 @@ def read_fields(body, needed, optional=()):
 def policy(page):
     """What the page may do: run its own script and style, talk to us, and nothing else."""
     # img-src and manifest-src are only for a phone's home screen: the icon, and the file with the name
-    rules = ["default-src 'none'", "connect-src 'self'", "img-src 'self'", "manifest-src 'self'",
+    rules = ["default-src 'none'", "connect-src 'self'", "img-src 'self'", "manifest-src 'self'", "font-src 'self'",
              "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'"]
     for tag, inside in re.findall(rb"<(script|style)>(.*?)</\1>", page, re.S):
         rules.append(f"{tag.decode()}-src 'sha256-{base64.b64encode(hashlib.sha256(inside).digest()).decode()}'")

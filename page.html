@@ -4,93 +4,122 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" id="tint" content="#fafbfa">
+<meta name="theme-color" id="tint" content="#14324a">
 <meta name="apple-mobile-web-app-title" content="Subhi">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/icon.png">
 <link rel="apple-touch-icon" href="/icon.png">
 <title>Subhi</title>
 <style>
+@font-face { font-family: Familjen; src: url(/font.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
+/* Subhi is the sun: low when it is free, higher as it joins, small and up when it is in the call. Its rings are sound.
+   --band is the sky, --land the strip the sun rises behind */
 :root {
-  --ground: #fafbfa; --ink: #17201c; --soft: #56635d; --line: #c9d1cd; --field: #fff;
-  --strong: #0b5a43; --on-strong: #fff; --wrong: #a3281a;
-  --band: var(--ground); --on-band: var(--ink); --edge: var(--line);
-  font: 1rem/1.45 system-ui, sans-serif; color: var(--ink); background: var(--ground);
+  --ground: #f7f9fb; --ink: #10212f; --soft: #4c5f6e; --line: #d3dce3; --field: #fff; --edge: #7b8c99; --wrong: #a3281a;
+  --sun: #ff8a3d; --on-sun: #1d1005; --focus: #0b5c8a;
+  --band: #14324a; --on-band: #fdf3e7; --land: #0c2233; --ring: #29475d; --ring2: #1d3c54; --disc: #ff8a3d; --up: 30%;
+  font: 1.0625rem/1.45 Familjen, system-ui, sans-serif; color: var(--ink); background: var(--ground);
   -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
 }
+body[data-state=joining] { --band: #ffc2a3; --on-band: #2b120a; --land: #a8432a; --ring: #ffa680; --ring2: #ffb492; --disc: #e5482a; --up: 58%; }
+body[data-state=waiting_for_admission] { --band: #ffd04a; --on-band: #2a1a00; --land: #b06a00; --ring: #ffb730; --ring2: #ffc43d; --disc: #e5482a; --up: 82%; }
+body[data-state=in_call] { --band: #a5dbf3; --on-band: #0b2230; --ring: #ffdc9c; --ring2: #cfe5e2; --disc: #ff7a2b; }
+body[data-state=ended] { --band: #6f2b26; --on-band: #ffeee3; --land: #471712; --ring: #8d3c2c; --ring2: #7d332a; --disc: #f59a55; --up: 14%; }
 @media (prefers-color-scheme: dark) {
-  :root { --ground: #121715; --ink: #e6ebe8; --soft: #9daaa4; --line: #3a4540; --field: #1b2220;
-          --strong: #8ad3b7; --on-strong: #0c1f18; --wrong: #ff9d8f; }
+  :root { --ground: #0d1822; --ink: #e9eff4; --soft: #a0b1be; --line: #283946; --field: #162532; --edge: #6d8292; --wrong: #ff9d8f; --focus: #8fd0f2; }
+  body[data-state=joining] { --band: #8c3a25; --on-band: #fff1e8; --land: #571f12; --ring: #a94a2e; --ring2: #9a4129; --disc: #ff8a3d; }
+  body[data-state=in_call] { --band: #0f4a68; --on-band: #f1f9fd; --ring: #38606d; --ring2: #20566e; --disc: #ff9445; }
 }
-body[data-state=in_call] { --band: #0b5a43; --on-band: #fff; --edge: var(--band); }
-body[data-state=waiting_for_admission] { --band: #ffd04a; --on-band: #17201c; --edge: var(--band); }
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; min-height: var(--seen, 100dvh); display: flex; flex-direction: column; }
 h1, h2, p, ol, form { margin: 0; padding: 0; }
-.wide { width: 100%; max-width: 66rem; margin-inline: auto; padding-inline: max(1.25rem, env(safe-area-inset-left)) max(1.25rem, env(safe-area-inset-right)); }
+.wide { width: 100%; max-width: 72rem; margin-inline: auto; padding-inline: max(1.25rem, env(safe-area-inset-left)) max(1.25rem, env(safe-area-inset-right)); }
 
-header { background: var(--band); color: var(--on-band); border-bottom: 1px solid var(--edge); }
-header > div { display: flex; flex-wrap: wrap; gap: 0 1rem; padding-block: max(1.25rem, env(safe-area-inset-top)) 1rem; }
+header { position: relative; overflow: hidden; isolation: isolate; background: var(--band); color: var(--on-band); }
+header > .wide { display: flex; flex-wrap: wrap; gap: .75rem 1rem; padding-block: max(1.5rem, env(safe-area-inset-top)) 9rem; }
 header [role=status] { flex: 1 1 8rem; min-width: 0; }  /* with large text Leave goes below instead of squeezing it */
-h1 { font-size: 1.9rem; line-height: 1.15; font-weight: 650; letter-spacing: -.015em; overflow-wrap: anywhere; }
-#about { margin-top: .3rem; overflow-wrap: anywhere; }
-#figures { flex-basis: 100%; margin-top: .6rem; }
+h1 { font-size: clamp(2.5rem, 11vw, 3.25rem); line-height: 1; font-weight: 700; letter-spacing: -.035em; overflow-wrap: anywhere; text-wrap: balance; }
+#about { margin-top: .6rem; max-width: 26rem; overflow-wrap: anywhere; }
 .figures { display: flex; flex-wrap: wrap; gap: 0 1.25rem; font-variant-numeric: tabular-nums; }
+#figures { flex-basis: 100%; }
 #leave { align-self: start; }
 header button { border-color: currentColor; color: inherit; }
 #offline { background: var(--wrong); color: var(--ground); padding-block: .6rem; }
 
-main { flex: 1; display: flex; flex-direction: column; }
-.page { display: grid; grid-template-columns: minmax(0, 34rem); gap: 1.25rem; padding-block: 1.75rem; }
-label { display: block; font-weight: 600; margin-bottom: .35rem; }
-.hint { color: var(--soft); font-size: .925rem; margin-top: .35rem; }
-input, select, textarea, button { font: inherit; color: inherit; min-height: 2.9rem; border-radius: 6px; }
-input, select, textarea { width: 100%; padding: .6rem .75rem; background: var(--field); border: 1px solid var(--soft); }
+/* 1em is the sun's width */
+#sun { position: absolute; z-index: -1; right: 1.5rem; bottom: 1rem; width: 1em; height: 1em; font-size: 10rem; border-radius: 50%;
+       background: var(--disc); box-shadow: 0 0 0 .16em var(--ring), 0 0 0 .4em var(--ring2); transform: translateY(calc(100% - var(--up))); }
+header::after { content: ""; position: absolute; z-index: -1; inset: auto 0 0; height: 1rem; background: var(--land); }
+
+main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.page { display: grid; grid-template-columns: minmax(0, 34rem); gap: 1.5rem; padding-block: 2rem; }
+label { display: block; font-weight: 600; margin-bottom: .4rem; }
+.hint { color: var(--soft); font-size: .95rem; margin-top: .4rem; }
+input, select, textarea, button { font: inherit; color: inherit; min-height: 3rem; border-radius: .75rem; }
+input, select, textarea { width: 100%; padding: .65rem .9rem; background: var(--field); border: 1px solid var(--edge); }
 textarea { resize: vertical; display: block; overflow-wrap: anywhere; }
-button { padding: .5rem 1rem; background: none; border: 1px solid var(--soft); cursor: pointer; font-weight: 600; }
-button.main { background: var(--strong); border-color: var(--strong); color: var(--on-strong); }
+button { padding: .5rem 1.15rem; background: none; border: 1px solid var(--edge); border-radius: 1.5rem; cursor: pointer; font-weight: 600; }
+button.main { background: var(--sun); border-color: var(--sun); color: var(--on-sun); }
+.page button.main { min-height: 3.5rem; padding-inline: 1.9rem; border-radius: 1.75rem; font-size: 1.2rem; font-weight: 700; }
 button.quiet { border: 0; padding: .25rem 0; font-weight: 400; text-decoration: underline; text-underline-offset: .2em; }
+@media (hover: hover) {
+  button:not(.quiet):hover { background: color-mix(in srgb, currentColor 10%, transparent); }
+  button.main:hover { background: #ffa15f; }
+}
 [aria-busy=true] button.main { opacity: .6; }
-:focus-visible { outline: 3px solid var(--strong); outline-offset: 2px; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 header :focus-visible { outline-color: currentColor; }
-#code { font-size: 1.6rem; letter-spacing: .2em; max-width: 11rem; font-variant-numeric: tabular-nums; }
-#pick { display: grid; gap: 1.25rem; }
-#past { gap: .35rem; }
-#past h2 { font-size: 1rem; font-weight: 600; }
+h1:focus-visible { outline: 0; }  /* it is only where the focus goes on from */
+#code { font-size: 2.25rem; font-weight: 600; letter-spacing: .18em; max-width: 14rem; font-variant-numeric: tabular-nums; }
+#pick { display: grid; gap: 1.5rem; }
+#past { gap: .5rem; }
+#past h2 { font-size: 1.0625rem; font-weight: 600; }
 #calls { list-style: none; }
-#calls li { display: flex; flex-wrap: wrap; gap: 0 1.25rem; padding-block: .5rem; border-top: 1px solid var(--line); }
-#calls time { min-width: 8.5rem; }
+#calls li { display: flex; flex-wrap: wrap; gap: 0 1.25rem; padding-block: .6rem; border-top: 1px solid var(--line); }
+#calls time { min-width: min(9rem, 100%); }
 #calls .figures { color: var(--soft); }
 .said:empty { display: none; }
 .said.wrong { color: var(--wrong); }
 
 /* In a call the transcript scrolls and the rest stays put. contain: its length must not make the page longer, but on a
    small screen or with large text the page may still grow and scroll, so that nothing is out of reach */
+.live header > .wide { align-items: center; gap: 0 1rem; padding-block: max(1rem, env(safe-area-inset-top)) 1rem; }
+.live header [role=status], .live #figures { padding-left: 5.4rem; }
+.live h1 { font-size: 1.9rem; }
+.live #about { margin-top: .2rem; }
+.live #leave { align-self: center; }
+.live header::after { display: none; }
+.live #sun { font-size: 3.1rem; right: auto; bottom: auto; top: 50%; left: max(1.25rem, 50% - 34.75rem); transform: translateY(-50%); }
 #call { flex: 1; display: flex; flex-direction: column; }
-#said { flex: 1; position: relative; contain: size; min-height: 8rem; overflow-y: auto; padding-block: 1.1rem; overflow-wrap: anywhere; }
-#lines { list-style: none; max-width: 40rem; text-wrap: pretty; }
-#lines b { display: block; font-size: .875rem; font-weight: 400; color: var(--soft); }
-#lines li { margin-top: 1rem; }
+#said { flex: 1; position: relative; contain: size; min-height: 8rem; overflow-y: auto; padding-block: 1.25rem; overflow-wrap: anywhere; }
+#lines { list-style: none; max-width: 44rem; text-wrap: pretty; }
+#lines b { display: block; font-size: .95rem; font-weight: 400; color: var(--soft); }
+#lines li { margin-top: 1.4rem; }
 #lines li:first-child { margin-top: 0; }
 #lines .heard { color: var(--soft); }
 #lines .asked { font-weight: 600; }
-#lines .subhi, #lines .looked { padding-left: .9rem; border-left: 3px solid var(--strong); }
-#lines .subhi { font-size: 1.125rem; }
-#lines .looked { font-size: .925rem; color: var(--soft); }
+#lines .subhi { font-size: 1.4rem; line-height: 1.32; letter-spacing: -.01em; }
+#lines .looked { font-size: .95rem; color: var(--soft); }
+#lines .subhi b, #lines .looked b { font-weight: 600; line-height: 1.45; letter-spacing: 0; color: var(--ink); }
+#lines .subhi b::before, #lines .looked b::before { content: ""; display: inline-block; width: .7em; height: .7em; margin-right: .45em; border-radius: 50%; background: var(--sun); }
 /* one person going on: say who only once, though a screen reader still hears it */
 .heard + .heard b, .asked + .asked b, .subhi + .subhi b, .looked + .subhi b, .subhi + .looked b, .looked + .looked b { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-#lines .heard + .heard, #lines .asked + .asked { margin-top: .3rem; }
-#lines .subhi + .subhi, #lines .subhi + .looked, #lines .looked + .looked, #lines .looked + .subhi { margin-top: 0; padding-top: .3rem; }
+#lines .heard + .heard, #lines .asked + .asked, #lines .subhi + .subhi, #lines .subhi + .looked, #lines .looked + .looked, #lines .looked + .subhi { margin-top: .35rem; }
 .live #dock { border-top: 1px solid var(--line); }
-#dock { padding-block: .9rem .5rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+#dock { padding-block: 1rem .6rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
 #ask div { display: flex; gap: .5rem; }
 #text { min-width: 0; scroll-margin: .75rem; }
 #dock .row { display: flex; flex-wrap: wrap; gap: .5rem; }
 #switch { display: grid; gap: 1rem; padding-bottom: .5rem; }
+#how { padding-block: 1.5rem; }
+#how h2 { font-size: 1.0625rem; font-weight: 600; }
+#how dl { margin: 1rem 0 0; }
+#how dt { font-size: 1.4rem; line-height: 1.25; font-weight: 600; letter-spacing: -.01em; }
+#how dd { margin: .1rem 0 1.25rem; color: var(--soft); }
 
-footer { color: var(--soft); font-size: .925rem; border-top: 1px solid var(--line); }
+footer { color: var(--soft); font-size: .95rem; border-top: 1px solid var(--line); }
 footer > div { display: flex; flex-wrap: wrap; gap: 0 1.25rem; align-items: center; padding-block: .3rem max(.3rem, env(safe-area-inset-bottom)); }
 footer button { min-height: 2.75rem; }
 #month { margin-right: auto; font-variant-numeric: tabular-nums; }
@@ -102,28 +131,60 @@ footer button { min-height: 2.75rem; }
   body.live footer > div { padding-bottom: max(.7rem, env(safe-area-inset-bottom)); }
 }
 @media (min-width: 52rem) {
-  h1 { font-size: 2.4rem; }
-  #call { display: grid; grid-template-columns: minmax(0, 1fr) 21rem; grid-template-rows: minmax(0, 1fr); gap: 3rem; }
-  #call:not(:has(#said:not([hidden]))) { grid-template-columns: 34rem; }
+  /* outside a call: the sky on the left, what to do on the right */
+  body:not(.live) { display: grid; grid-template: auto 1fr auto / minmax(0, 5fr) minmax(0, 6fr); }
+  body[data-state=joining], body[data-state=waiting_for_admission] { grid-template-columns: minmax(0, 8fr) minmax(0, 5fr); }
+  [data-state=joining] #month, [data-state=waiting_for_admission] #month { flex-basis: 100%; padding-top: .4rem; }
+  body:not(.live) > main { grid-row: 2; }
+  body:not(.live) > footer { grid-row: 3; }
+  body:not(.live) > header { grid-row: 1 / 4; position: sticky; top: 0; height: var(--seen, 100dvh); }
+  body:not(.live) > :not(header) { grid-column: 2; }
+  body:not(.live) .wide { padding-inline: clamp(2rem, 4.5vw, 5rem); }
+  body:not(.live) header > .wide { padding-block: clamp(2rem, 7vh, 4.5rem) 0; }
+  body:not(.live) h1 { font-size: clamp(3.25rem, 6.4vw, 6.5rem); }
+  body:not(.live) #about { margin-top: 1rem; font-size: 1.25rem; }
+  body:not(.live) .page:first-child, body:not(.live) #send, body:not(.live) #how { padding-top: clamp(2rem, 8vh, 5rem); }
+  body:not(.live) #sun { font-size: min(27vw, 58vh); left: 50%; right: auto; bottom: 9vh; margin-left: -.5em; }
+  body:not(.live) header::after { height: 9vh; }
+  .live h1 { font-size: 2.4rem; }
+  .live header [role=status], .live #figures { padding-left: 8.25rem; }
+  .live #sun { font-size: 4.75rem; left: max(1.75rem, 50% - 34.25rem); }
+  .live #call { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; grid-template-rows: minmax(0, 1fr); gap: 3.5rem; }
   .live #dock { border: 0; }
-  #dock { align-content: start; padding-block: 1.25rem; }
+  .live #said { padding-block: 2rem; }
+  .live #dock { align-content: start; padding-block: 2rem; }
+}
+@media (max-width: 22rem) {  /* the smallest phones, or large text: the words need the room */
+  .live #sun { display: none; }
+  .live header [role=status], .live #figures { padding-left: 0 !important; }
+}
+@media (max-height: 30rem) and (max-width: 51.99rem) {
+  body:not(.live) header > .wide { padding-block: max(1rem, env(safe-area-inset-top)) 2.25rem; }
+  body:not(.live) h1 { font-size: 2rem; }
+  body:not(.live) #sun { font-size: 6rem; right: 6rem; }
 }
 @media (max-height: 30rem) {  /* a phone on its side */
-  header > div { padding-block: max(.6rem, env(safe-area-inset-top)) .5rem; }
-  h1 { font-size: 1.4rem; }
-  #figures { margin-top: 0; }
+  .live header > .wide { padding-block: max(.6rem, env(safe-area-inset-top)) .5rem; }
+  .live h1 { font-size: 1.4rem; }
+  .live #sun { font-size: 2.5rem; }
+  .live header [role=status], .live #figures { padding-left: 4rem; }
 }
 @media (max-height: 30rem) and (min-width: 36rem) and (max-width: 51.99rem) {
-  #call { display: grid; grid-template-columns: minmax(0, 1fr) 19rem; grid-template-rows: minmax(0, 1fr); gap: 1.5rem; }
-  #call:not(:has(#said:not([hidden]))) { grid-template-columns: 34rem; }
-  .live #dock { border: 0; }
-  #dock { align-content: start; }
+  .live #call { display: grid; grid-template-columns: minmax(0, 1fr) 19rem; grid-template-rows: minmax(0, 1fr); gap: 1.5rem; }
+  .live #dock { border: 0; align-content: start; }
 }
-@media (prefers-reduced-motion: no-preference) { header { transition: background-color .3s, color .3s; } }
+@media (prefers-reduced-motion: no-preference) {
+  header, header::after { transition: background-color .9s, color .3s; }
+  body { transition: grid-template-columns .9s cubic-bezier(.2, .8, .2, 1); }
+  #sun { transition: transform 1.4s cubic-bezier(.2, .8, .2, 1), background-color .9s; }
+  .live #sun { transition: none; }
+  [data-state=waiting_for_admission] #sun { animation: knock 1.8s ease-in-out infinite; }
+  @keyframes knock { 50% { box-shadow: 0 0 0 .26em var(--ring), 0 0 0 .56em var(--ring2); } }
+}
 </style>
 </head>
 <body>
-<header><div class="wide">
+<header><div id="sun" aria-hidden="true"></div><div class="wide">
   <div role="status">
     <h1 id="state" tabindex="-1">Subhi</h1>
     <p id="about"></p>
@@ -174,6 +235,14 @@ footer button { min-height: 2.75rem; }
     <section id="said" tabindex="0" aria-label="What is said on the call">
       <p id="silence" class="hint">Nothing said yet. Say "Subhi" and a question, or type one.</p>
       <ol id="lines"></ol>
+    </section>
+    <section id="how" aria-labelledby="how-title">
+      <h2 id="how-title">What to say once it is in</h2>
+      <dl>
+        <dt>"Subhi, how does it work?"</dt><dd>Its name and a question. Without its name, it stays quiet.</dd>
+        <dt>"Subhi, stop"</dt><dd>It stops talking and stays in the call.</dd>
+        <dt>"Subhi, leave"</dt><dd>It leaves the call.</dd>
+      </dl>
     </section>
     <div id="dock">
       <form id="ask">
@@ -277,6 +346,7 @@ function render(s) {
   show("call", live);
   show("leave", live);
   show("figures", inCall);
+  show("how", !inCall);
   show("foot", true);
   for (const id of ["said", "ask", "hush"]) show(id, inCall);
   showPast(live ? [] : s.past);
@@ -289,7 +359,7 @@ function render(s) {
   const name = repo.name || "the project";
   let about = {reading: `Still reading ${name}`, ready: name + (repo.commit ? `, commit ${repo.commit}` : "")}[repo.status] || "";
   if (s.error) about = s.error.message + (repo.status === "ready" ? ` Answering about ${about}.` : "");
-  if (s.status === "waiting_for_admission") about = "It is asking to join. Someone on the call has to admit it." + (about && ` ${about}.`);
+  if (s.status === "waiting_for_admission") about = "It is asking to join. Someone on the call has to admit it." + (repo.status === "ready" ? ` It will answer about ${name}.` : about && ` ${about}.`);
   if (s.status === "joining" && waking) about = "It is still waking up, so this takes longer." + (about && ` ${about}.`);
   const free = waking ? "You can already send it to a call." : "Send it to a Google Meet call.";
   put("about", live ? about : s.status === "idle" ? free : s.message);
@@ -334,7 +404,13 @@ function addLines(lines) {
     $("lines").append(li);
   }
   while ($("lines").children.length > 200) $("lines").firstChild.remove();
-  if (lines.length) show("silence", false);
+  if (!lines.length) return;
+  show("silence", false);
+  if (matchMedia("(prefers-reduced-motion: no-preference)").matches) {  // the rings go out: longer when Subhi speaks
+    $("sun").animate({boxShadow: ["0 0 0 0 var(--ring), 0 0 0 0 var(--ring2)", "0 0 0 .3em var(--ring), 0 0 0 .7em var(--ring2)",
+                                  "0 0 0 .16em var(--ring), 0 0 0 .4em var(--ring2)"]},
+                     {duration: 900, easing: "ease-out", iterations: lines.some(l => l.who === "subhi") ? 3 : 1});
+  }
 }
 
 // The on-screen keyboard covers part of the page without making it smaller. So we do, and keep what is typed in sight.

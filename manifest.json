@@ -2,7 +2,7 @@
   "name": "Subhi",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#fafbfa",
-  "theme_color": "#fafbfa",
+  "background_color": "#14324a",
+  "theme_color": "#14324a",
   "icons": [{"src": "/icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}]
 }

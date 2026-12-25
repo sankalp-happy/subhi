@@ -178,7 +178,7 @@ def test_page():
 
 def test_home_screen():
     """The icon and the name a phone asks for, without a token, when the page is put on its home screen."""
-    for path, kind, start in (("/icon.png", "image/png", b"\x89PNG"), ("/manifest.json", "application/manifest+json", b"{")):
+    for path, kind, start in (("/icon.png", "image/png", b"\x89PNG"), ("/font.woff2", "font/woff2", b"wOF2"), ("/manifest.json", "application/manifest+json", b"{")):
         for heads in ({}, {"Sec-Fetch-Site": "same-origin"}, {"Sec-Fetch-Site": "none"}):
             c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=5)
             c.request("GET", path, headers=heads)
@@ -312,7 +312,8 @@ def test_browser():
         page.keyboard.press("Enter")
         page.wait_for_selector("#lines :text('<i>Hello</i> from one')")
         assert page.evaluate("document.activeElement.id") == "state", "the button has gone, and the focus with it"
-        assert page.get_attribute("#tint", "content") == "#0b5a43"
+        assert page.evaluate("document.fonts.check('1rem Familjen') && document.fonts.size") == 1, "the font is blocked or missing"
+        assert page.get_attribute("#tint", "content") == "#0f4a68"  # the sky in a call, in the dark
         page.fill("#text", "Does it work?")
         page.press("#text", "Enter")
         page.wait_for_selector("#lines .subhi")
