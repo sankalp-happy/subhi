@@ -47,6 +47,8 @@ Four pieces, each in files nobody else touches.
 | `DELETE /call` | leave |
 | `GET /repos` | `{"repos": [...]}`, the saved names, for a phone menu |
 
+The page added more requests later: the README has the full list.
+
 Status: `{"status": "idle|joining|waiting_for_admission|in_call|ended", "meet", "repo": {"name", "commit", "status": "reading|ready|failed"}, "minutes", "questions", "cost", "error"?: {"code", "message"}}`. Error codes: `not_admitted`, `signed_out`, `no_join_button`, `repo_failed` (Subhi stays and says so), `budget_reached`, `crashed`.
 
 ## Done when
