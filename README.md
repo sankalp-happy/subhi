@@ -8,7 +8,7 @@ POST /call   {"meet": "https://meet.google.com/abc-defg-hij", "repo": "traceweav
 
 ![Subhi's page during a call: its state, the live transcript, and a box to type a question](docs/page-desktop.png)
 
-Status on 25 December 2026: joining, hearing and being heard are confirmed in a real Meet call. Being called by a request, and answering, work in a simulated call and have not yet been confirmed in a real one or from a real phone.
+Status on 25 December 2026: joining, hearing and being heard are confirmed in a real Meet call. Being sent by the page or a request, and answering, work in a simulated call and have not yet been confirmed in a real one or from a real phone.
 
 Words such as Address, Mention, Correction and Gap have exact meanings here: see [GLOSSARY.md](GLOSSARY.md).
 
@@ -31,7 +31,7 @@ It installs everything into this folder, asks for an [OpenRouter](https://openro
 
 The page opens by itself. Paste the Meet link, pick a repo and send Subhi. During the call the page shows what Subhi hears, says and looks up. If it doesn't catch its name, type the question there and it answers aloud. You can also stop it talking, change the repo or make it leave.
 
-To use the page on your phone, see [docs/phone.md](docs/phone.md).
+To use the page on your phone, see [docs/phone.md](docs/phone.md). For a two-minute recording that shows all of it, see [docs/demo.md](docs/demo.md).
 
 | Say | Subhi |
 |---|---|
@@ -68,7 +68,7 @@ A model on the Mac needs to be a good one. Gemma 4 E2B started answering in 0.8 
 
 ### Requests
 
-The page uses these, and so can a script or a shortcut. Each needs the `SUBHI_TOKEN` that the first start adds to `.env`:
+The page uses these, and so can a script. Each but `POST /pair` needs the `SUBHI_TOKEN` that the first start adds to `.env`:
 
 ```bash
 curl -s http://127.0.0.1:8787/call \
@@ -85,6 +85,7 @@ curl -s http://127.0.0.1:8787/call \
 | `POST /call/ask` | asks `text` as if someone had said it to Subhi. `"stop"` stops it talking |
 | `GET /call/lines?after=N` | what was heard, said and looked up since line N |
 | `GET /repos` | lists the saved names |
+| `POST /pair/new`, `POST /pair` | makes a code, and swaps it for the token: this is how "Add a device" works |
 
 ## How a question becomes an answer
 
@@ -102,8 +103,8 @@ Meet page ──► hook.js ──► ears.swift ──► brain.py ──► Op
 ```
 
 1. **Sound in.** `hook.js` runs in the page before Meet does. Whatever Meet sends to the speakers comes to us instead, so the call does not play aloud on the Mac.
-2. **Text.** `ears.swift` cuts the sound at 0.3 s pauses and transcribes each piece twice: once for a good sentence, and once with a hint to listen for the name.
-3. **Turn-taking.** The `Subhi` class in `brain.py` acts on a line only if it contains the name, or continues a question asked in the last 6 seconds. It waits if the speaker has carried on, and drops its answer if a new question arrives.
+2. **Text.** `ears.swift` cuts the sound at 0.3 s pauses and transcribes each piece twice: once for a good sentence, and once with a list of words to expect: the name, and up to 50 names and terms from the repo. Where the second one heard such a word, it is put into the good sentence. Transcribing starts halfway through the pause, so the line is ready when the pause is over.
+3. **Turn-taking.** The `Subhi` class in `brain.py` acts on a line only if it contains the name, or continues a question asked in the last 6 seconds. It waits if the speaker has carried on, and drops its answer if a new question arrives. An "okay", a "Thanks, Subhi" or a mere Mention doesn't interrupt it.
 4. **Quick search.** When the repo is opened, `lookup.py` cuts it into functions and sections and indexes their words. With each question it ranks them (BM25, under a millisecond on a small repo) and hands the best few to the model, so that many answers need no Lookup.
 5. **Controller.** Plain code, not a second model, decides what the model sees: the rules, the opening of the repo's README, a list of its main files, the last 10 lines of the call, every question already answered on this call, what the quick search found, and the question. The model answers, asks for a Lookup, or replies `-` to stay silent.
 6. **Lookup.** If that doesn't settle it, or someone says "check" or "verify". Subhi says "Let me check the code", and `lookup.py` searches the repo or reads a function or file. At most three Lookups and 8 seconds, then it says it couldn't confirm.
@@ -134,7 +135,7 @@ An **adapter** is a small Python file in `adapters/`, named in `repos.json`, for
 
 ## What it remembers
 
-Nothing said in a call is saved to disk, and nothing said survives it. Only the time, length, number of questions and cost of each call are kept, in `build/calls.jsonl`. The model sees the last 10 lines, its own replies included, plus every question it has answered on this call, the answer, and what it looked up. So "Subhi, what did you say earlier about recall?" works after those lines have gone. There are no speaker names. The transcript and earlier answers help it understand a question; they are never evidence.
+Nothing said in a call is saved to disk. The page can show the last 200 lines while the call lasts; the service keeps them in memory only and drops them when it ends. (Started by hand with `./subhi call`, the lines are printed in your terminal, which keeps them as long as it is open.) Only the time, length, number of questions and cost of each call are kept, in `build/calls.jsonl`. The model sees the last 10 lines, its own replies included, plus every question it has answered on this call, the answer, and what it looked up. So "Subhi, what did you say earlier about recall?" works after those lines have gone. There are no speaker names. The transcript and earlier answers help it understand a question; they are never evidence.
 
 ## When it doesn't know
 
@@ -144,11 +145,13 @@ Code, not only the prompt, stops Subhi from saying it checked something when it 
 
 ## What leaves the Mac
 
-With each question, the README's opening, the file list, what the quick search found (up to 4,500 characters), the lines and answers above and the question go to OpenRouter, limited to providers listed as not collecting data. A Lookup also sends what it found: up to 12,000 characters, three times at most. Call audio is never sent there. **So parts of a private repo do leave the Mac: be sure that is allowed before using one from work.**
+With each question, the README's opening, the file list, what the quick search found (up to 4,500 characters), the lines and answers above and the question go to OpenRouter, limited to providers listed as not collecting data. If the first provider says nothing for 1.5 s, others on that list are sent the same, and the first to answer wins. A Lookup also sends what it found: up to 12,000 characters, three times at most. Call audio is never sent there. **So parts of a private repo do leave the Mac: be sure that is allowed before using one from work.**
 
 ## How it is kept safe
 
-- **The service** listens on this Mac only, wants the token for every request, and refuses anything that looks like a web page asking. Tailscale is what lets your own devices in.
+- **The service** listens on this Mac only, wants the token for every request, and refuses requests from any web page but its own. Tailscale is what lets your own devices in.
+- **Pairing.** A device gets the token by typing a 6-digit code that works once, for 10 minutes and 5 tries. A paired device can put Subhi in a call, read what it hears and spend your credit. To unpair them all, delete the `SUBHI_TOKEN` line from `.env` and start again.
+- **The page** shows everything from a call or a repo as plain text, and may load nothing from anywhere else.
 - **The bill** stops at `SUBHI_BUDGET` dollars a month (in `.env`, $1 if missing). It can be passed by a cent or so, and calls started by hand don't count.
 - **A repo is not trusted.** Nothing in it is ever run. Only git-tracked files inside its own folder are read, never symbolic links, and never files such as `.env` or private keys. What looks like a key or password is masked.
 - **Downloads** are one commit, at most 60 seconds and 200 MB, and are deleted after the call.
@@ -165,7 +168,8 @@ With each question, the README's opening, the file list, what the quick search f
 | Request to being in the call | about 4 s, with the voice loaded | `test_call.py`, simulated call |
 | "Let me check", then the answer | 1.2 to 1.7 s, then 2.8 to 2.9 s after the question | `test_call.py`, one run |
 | Reading a repo | under 0.3 s for a small one, about 3 s for 3,600 files; a small download adds 2 to 3 s | `test_lookup.py`, `test_repos.py` |
-| Name caught | 30 of 30, and 0 of 60 false alarms | synthetic voices at call quality |
+| Project words heard right, such as PyCG or toolz | 46 of 55, against 18 without the list of words | `test_ears.py`, synthetic voices at call quality |
+| Name caught | 28 of 40, with 1 false alarm ("So be it"). On an earlier, easier set: 30 of 30 and 0 of 60 | the same. Most misses are one American voice |
 | Cost | $0.0003 to $0.0007 a question | OpenRouter's own figures |
 
 Read these with care:
@@ -181,6 +185,7 @@ Read these with care:
 .venv/bin/python test_lookup.py          # any repo, hostile ones included
 .venv/bin/python test_repos.py           # links and downloads
 .venv/bin/python test_server.py          # the requests
+.venv/bin/python test_ears.py            # how well it hears; two minutes or so
 .venv/bin/python test_exam.py key        # is the answer key still true of the project?
 .venv/bin/python test_call.py joining    # what can go wrong with a call; opens browser windows
 # one or two cents in all
@@ -207,4 +212,4 @@ The TraceWeave tests expect [traceweave-harness](https://github.com/sankalp-happ
 - [Plain code decides what the model sees](docs/adr/0002-plain-code-decides-what-the-model-sees.md)
 - [Subhi runs on the Host's Mac and is called by a request](docs/adr/0003-subhi-runs-on-the-hosts-mac-and-is-called-by-request.md)
 - **A fake call that behaves like Meet.** Three real calls failed with silence while the tests passed, because the fake call was simpler than Meet. Meet decodes the sound itself, leaving the usual audio tracks silent. `test_call.py` now does the same, in a visible window. If Subhi goes deaf again, look at the loudness report `call.py` prints and make the fake call fail first.
-- **Two transcribers.** The one that writes better sentences heard a lone "Subhi" as "So be". The other accepts a hint for the name.
+- **Two transcribers.** The one that writes better sentences heard a lone "Subhi" as "So be". The other accepts words to expect, but writes worse sentences.
