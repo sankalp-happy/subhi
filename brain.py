@@ -44,9 +44,11 @@ WAIT_FOR_REPO = 20  # seconds after a question that it is still worth answering 
 BYE = "Okay, I'll leave you to it. Bye!"
 OPENER = "Okay, so"  # ready-made, spoken while the first words of the answer are being voiced
 STOP = re.compile(r"\b(stop|be quiet|enough|shut up|never ?mind|forget it|thank you,? that's all)\b", re.I)
-ABOUT = re.compile(r"\b(how|what|why|when|where|which|who|if|do|does|did|is|are)\b", re.I)  # "how do I stop the worker?"
+ABOUT = re.compile(r"\b(how|what|why|when|where|which|who|if|do|does|did|is|are|explain|confirm|tell|describe|not enough)\b",
+                   re.I)  # "how do I stop the worker?"
+STOP_FIRST = re.compile(r"^\W*(\w+ )?Subhi\W+(please )?(stop|be quiet|shut up|enough|never ?mind|forget it|that('s| is) enough)\s*([,.!]|$)", re.I)
 # All that is left of "Subhi, you can leave now, thanks" once the name and the small talk are gone. Nothing longer matches.
-SMALL_TALK = re.compile(r"\b(subhi|ok|okay|so|hey|hi|alright|right|great|well|thanks|thank you|that s (all|it|enough)|stop and|enough|please|now|just|then|bye"
+SMALL_TALK = re.compile(r"\b(subhi|stop talking and|ok|okay|so|hey|hi|alright|right|great|well|thanks|thank you|that s (all|it|enough)|stop and|enough|please|now|just|then|bye"
                         r"|goodbye)\b")
 LEAVE = re.compile(r"((you|you may|you should|can you|could you|will you|would you|you can|you could|you re free to|i want you to"
                    r"|you have to|you need to|time to|time for you to) )?"
@@ -124,7 +126,8 @@ When to stay silent: reply with a single hyphen, -, and nothing else if people a
 
 def tidy(text):
     """For a line known to contain the name: undo the usual mishearings of "Subhi" and "Subhi, confirm"."""
-    text = re.sub(r"^(so|to|the),? (be|b|we|me)\b[,.]?", "Subhi,", text, flags=re.I)
+    if not NAME.search(text):  # "So we set up Subhi yesterday" has it already
+        text = re.sub(r"^(so|to|the),? (be|b|we|me)\b[,.]?", "Subhi,", text, flags=re.I)
     return re.sub(r"^Subhi,? confirmed\b", "Subhi, confirm", NAME.sub("Subhi", text))
 
 
@@ -186,7 +189,7 @@ async def ask(http, messages, usage, tools):
         waiting = set(replies)
         while waiting:
             done, waiting = await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
-            won = done.pop()
+            won = next((d for d in done if not d.exception()), None) or done.pop()
             if not won.exception():
                 break
         yield won.result()
@@ -369,7 +372,10 @@ class Subhi:
             return False
         if self.told_to_stop(text, named) or self.told_to_leave(question):
             return True
+        busy = self.task and not self.task.done() or now < self.talk_until
         if nothing_asked(text, named):
+            if busy and words(text) != "subhi" and not going_on:
+                return False  # "Great, thanks Subhi": what others say next is not for it
             if going_on:
                 self.quiet_since = now - self.quiet_for()  # so the answer need not wait to see what that sound was
             else:
@@ -379,7 +385,6 @@ class Subhi:
         if self.repo is None and not ASKS.search(question):
             self.question, self.asked = question, now  # a Mention, so far. A question still waiting for the repo stays
             return False
-        busy = self.task and not self.task.done() or now < self.talk_until
         return going_on or not busy or bool(ASKS.search(text)) and not GO_ON.fullmatch(self.bare(text))
 
     def bare(self, text):
@@ -388,10 +393,16 @@ class Subhi:
     def told_to_stop(self, text, named):
         if not named and not (self.question and nothing_asked(self.question, True)):  # "Subhi." "Stop."
             return False
-        return STOP.search(text) and len(text.split()) <= 6 and not ABOUT.search(text) and not self.told_to_leave(text)
+        if self.told_to_leave(text) or "?" in text:
+            return False
+        return STOP_FIRST.search(text) or STOP.search(text) and len(self.bare(text).split()) <= 6 and not ABOUT.search(text)
 
     def told_to_leave(self, text):
-        return self.leave and LEAVE.fullmatch(" ".join(SMALL_TALK.sub(" ", words(text)).split()))
+        """The whole line, or what it ends with: "Thanks for your help Subhi, you can leave now." """
+        def order(part):
+            return LEAVE.fullmatch(" ".join(SMALL_TALK.sub(" ", words(part)).split()))
+        last = re.split(r"[,.;!]+\s", text.strip(" .!"))[-1]
+        return self.leave and (order(text) or "?" not in text and re.match(r"(and )?you\b", last, re.I) and order(last))
 
     async def drop(self):
         if self.task and not self.task.done():

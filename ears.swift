@@ -109,7 +109,9 @@ func repair(_ text: String, _ parts: [[String]], _ hints: [String]) -> String {
     let split = { (s: String) in s.split(separator: " ").map { letters($0) } }
     // For each part of the sentence the likeliest guess, or the first one with the hint in it.
     let guess = parts.flatMap { part in split(part.first { !places(of: want, in: split($0)).isEmpty } ?? part[0]) }
+    let longer = hints.map { letters($0) }.filter { $0.count > want.count }.flatMap { places(of: $0, in: guess) }
     for at in places(of: want, in: guess).reversed() {
+      if longer.contains(where: { $0.contains(at.lowerBound) && $0.contains(at.upperBound) }) { continue }  // "Subhi model" is one
       let said = words.map { letters($0) }
       let start = guess[..<at.lowerBound].joined().count
       let there = align(Array(said.joined()), Array(guess.joined())).places[start..<start + want.count]
@@ -118,6 +120,9 @@ func repair(_ text: String, _ parts: [[String]], _ hints: [String]) -> String {
         if 2 * (min(n + w.count, there.last! + 1) - max(n, there.first!)) >= w.count { hit.append(i) }
         n += w.count
       }
+      // A neighbour that both heard is not part of the hint: "So B, is it" and "Subhi is it".
+      if hit.count > 1, at.upperBound + 1 < guess.count, said[hit.last!] == guess[at.upperBound + 1] { hit.removeLast() }
+      if hit.count > 1, at.lowerBound > 0, said[hit.first!] == guess[at.lowerBound - 1] { hit.removeFirst() }
       guard let first = hit.first, let last = hit.last else { continue }
       // The run most like the hint, if need be with a word more or less at either end.
       let near = max(first - 1, 0)...min(last + 1, said.count - 1)

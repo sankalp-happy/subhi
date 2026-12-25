@@ -259,6 +259,12 @@ async def check_turns():
         assert ("<hush>" in spoken) == cuts, (line, spoken)
         assert ("cut off" in subhi.past[-1][1]) == cuts, (line, subhi.past[-1])
         await subhi.on_text("Subhi, stop", True)
+    await hear("Subhi, what is recall?", True)  # nor what is said after a "thanks", which is not for Subhi
+    subhi.question = ""
+    await hear("Great, thanks Subhi.", True, then=0.02)
+    await hear("And the next item on the list is hiring.", False, then=0.02)
+    assert not spoken, spoken
+    await subhi.on_text("Subhi, stop", True)
     # what it was saying when cut off is in the lines the next answer sees
     seen = []
     async def looks(http, question, repo, heard=(), *_, **__):
@@ -272,6 +278,15 @@ async def check_turns():
     await asyncio.sleep(0.05)
     assert seen[-1] == "Subhi: Three.", seen
     brain.think = real
+    judge = brain.Subhi(None, None, None, lambda: 2, leave=lambda: None)
+    for stop in ("Subhi, stop", "Please stop talking now, Subhi, thank you.", "Okay, thank you Subhi, you can stop now.", "Subhi, that is enough.",
+                 "Alright, let's stop there Subhi, thank you so much.", "Subhi, stop, that is wrong.", "Subhi, never mind."):
+        assert judge.told_to_stop(stop, True), stop
+    for question in ("Subhi, explain the stop function.", "Subhi, confirm the stop condition.", "Subhi, tell me about stop words.",
+                     "Subhi, that's not enough detail.", "Subhi, how do I stop the worker?", "Subhi, is that enough?"):
+        assert not judge.told_to_stop(question, True), question
+    assert brain.tidy("So we set up Subhi yesterday.") == "So we set up Subhi yesterday."
+    assert brain.tidy("So be, what is recall?") == "Subhi, what is recall?"
     for order in ("Subhi, check the code: is it fast?", "Subhi check that", "Subhi, can you double check that?", "Subhi, is it 78%? Please verify.",
                   "Subhi, I want you to check", "Subhi, look it up", "Subhi, go and check", "Could you verify it, Subhi?"):
         assert brain.CHECK.search(order), order
@@ -548,7 +563,8 @@ async def check_repo_and_leaving():
     # leaving: a goodbye, time to hear it, then off
     for line in ("Subhi, leave.", "Subi, you can leave now.", "Subhi, please go.", "Subhi, leave the call.", "So be, leave the meeting please.",
                  "Thanks Subhi, that's all, you can go now.", "Subhi, could you leave us?", "Okay Subhi, you're free to go. Bye.",
-                 "Subhi, stop and leave the call.", "Subhi, that's enough, please leave."):
+                 "Subhi, stop and leave the call.", "Subhi, that's enough, please leave.", "We're done here, you can leave now Subhi.",
+                 "Thanks for your help Subhi, you can leave now.", "Subhi, stop talking and leave."):
         for repo in (a, None):
             subhi, t = fresh(repo), time.monotonic()
             await subhi.on_text(line, True)
@@ -579,7 +595,8 @@ async def check_repo_and_leaving():
     assert not left
     for line in ("Subhi, does it leave the lock open?", "Subhi, don't leave.", "Subhi, leave it.", "Subhi, go on.", "Subhi, go ahead and explain it.",
                  "Subhi, where does the output go?", "Subhi, when can it leave the loop?", "Subhi, why did you leave the call?",
-                 "Subhi, can you go through the tests?", "I'll leave Subhi.", "Did Subhi leave?"):
+                 "Subhi, can you go through the tests?", "I'll leave Subhi.", "Did Subhi leave?",
+                 "I told Bob, you can leave now, Subhi is staying.", "Subhi, what does it do at the end, exit?"):
         subhi = fresh(a)
         await subhi.on_text(line, True)
         await asyncio.sleep(0.02)
