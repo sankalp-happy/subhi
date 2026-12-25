@@ -2,15 +2,25 @@
 # Everything Subhi can be told to do from a terminal is in cli.py. This finds its Python, and makes it the first time.
 here=$(dirname "$(readlink -f "$0")")  # without going there: "subhi add ." means the folder you are in
 python=$here/.venv/bin/python
-if [ "$1" = setup ]; then
-  [ "$(uname -sm)" = "Darwin arm64" ] || { echo "Subhi needs a Mac with Apple silicon."; exit 1; }
-  xcode-select -p >/dev/null 2>&1 || { echo "First install Apple's compiler: xcode-select --install"; exit 1; }
-  new=$(command -v python3.12) || { echo "First install Python 3.12, for example: brew install python@3.12"; exit 1; }
-  [ -x "$python" ] || "$new" -m venv "$here/.venv" || exit
-  echo "installing what Subhi needs (about 2 GB the first time)"
-  "$python" -m pip install -q --disable-pip-version-check -r "$here/requirements.txt" &&
-    "$python" -m playwright install chromium --no-shell || exit
+stop() { echo "$1" >&2; exit 1; }
+if [ "$1" = setup ] && [ $# = 1 ]; then
+  [ "$(uname -s)" = Darwin ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] ||
+    stop "Subhi needs a Mac with Apple silicon."
+  [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 26 ] ||
+    stop "Subhi needs macOS 26 or later. Update in System Settings, General, Software Update."
+  xcode-select -p >/dev/null 2>&1 || stop "First install Apple's compiler: xcode-select --install"
+  trap 'stop "Stopped. Carry on later with: ./subhi setup"' INT
+  if ! "$python" -m pip --version >/dev/null 2>&1; then  # none yet, or setup was stopped while making it
+    new=$(command -v python3.12) || stop "First install Python 3.12, from python.org or with: brew install python@3.12"
+    "$new" -m venv --clear "$here/.venv" 2>/dev/null ||
+      stop "Couldn't make the folder $here/.venv. Check that you may write there and that the disk isn't full."
+  fi
+  echo "installing what Subhi needs (about 2 GB the first time, which can take ten minutes)"
+  "$python" -m pip install -qq --disable-pip-version-check -r "$here/requirements.txt" &&
+    "$python" -m playwright install chromium --no-shell ||
+    stop "Couldn't install everything. Check the internet connection, then run ./subhi setup again: it carries on from here."
+  trap - INT
 elif [ ! -x "$python" ]; then
-  echo "Not set up yet. Run: ./subhi setup"; exit 1
+  stop "Not set up yet. Run: ./subhi setup"
 fi
 exec "$python" "$here/cli.py" "$@"

@@ -17,10 +17,14 @@ Words such as Address, Mention, Correction and Gap have exact meanings here: see
 Needs macOS 26 or later with Apple silicon, Apple's command line tools (`xcode-select --install`) and Python 3.12.
 
 ```bash
+git clone https://github.com/sankalp-happy/subhi && cd subhi
+```
+
+```bash
 ./subhi setup
 ```
 
-It installs everything into this folder, asks for an [OpenRouter](https://openrouter.ai/keys) key, opens a browser to sign in once to Subhi's own Google account, and then tries every part. `./subhi check` does that last step again whenever something seems wrong.
+It installs everything into this folder (about 2 GB, which can take ten minutes), asks for an [OpenRouter](https://openrouter.ai/keys) key and tests it, opens a browser to sign in once to Subhi's own Google account, downloads the voice (about 400 MB), and then tries every part. You can stop it and run it again: it carries on, and it is also how you change a key that no longer works. `./subhi check` does the last step again whenever something seems wrong.
 
 ## Use it
 
@@ -28,6 +32,8 @@ It installs everything into this folder, asks for an [OpenRouter](https://openro
 ./subhi add ~/projects/my-app     # once for each repo of yours; public ones need only their link
 ./subhi                           # start it, and leave it running
 ```
+
+`./subhi list` shows the saved repos, `./subhi remove NAME` forgets one, and `./subhi help` lists every command.
 
 The page opens by itself, at once. Subhi needs about 10 seconds more to load its voice, up to a minute on a busy Mac, but you can already send it. Paste the Meet link, pick a repo and send Subhi. During the call the page shows what Subhi hears, says and looks up. If it doesn't catch its name, type the question there and it answers aloud. You can also stop it talking, change the repo or make it leave.
 
@@ -127,7 +133,7 @@ Meet page ──► hook.js ──► ears.swift ──► brain.py ──► Op
 
 ## Which repos work
 
-Any git repo with text in it, up to 200 MB if it has to be downloaded. Python works best, because Subhi can pull out one function or class. In other languages it searches and reads files, and long ones are cut.
+Any git repo with text in it, up to 200 MB if it has to be downloaded. Subhi can pull out one function, class or method in Python, JavaScript, TypeScript, Go, Rust, Java, Kotlin, C#, C, C++, Swift, Ruby, PHP and shell. Python is the most exact, because it is properly parsed; the others go by patterns and brackets, and Go, Kotlin and C# have only been tried on small samples. In any other language it goes by indentation, which is rougher.
 
 A public repo needs only its link (GitHub, GitLab, Bitbucket or Codeberg). For a private one, clone it yourself and save the folder with `./subhi add`. Try either before a call with `./subhi ask NAME_OR_LINK`.
 
@@ -185,6 +191,8 @@ Read these with care:
 .venv/bin/python test_lookup.py          # any repo, hostile ones included
 .venv/bin/python test_repos.py           # links and downloads
 .venv/bin/python test_server.py          # the requests
+.venv/bin/python test_cli.py             # the commands, and what they say when something is wrong
+.venv/bin/python test_voice.py           # how code is read aloud, words only
 .venv/bin/python test_ears.py            # how well it hears; two minutes or so
 .venv/bin/python test_exam.py key        # is the answer key still true of the project?
 .venv/bin/python test_call.py joining    # what can go wrong with a call; opens browser windows

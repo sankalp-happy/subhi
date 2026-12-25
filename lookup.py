@@ -4,6 +4,7 @@ Both sides are untrusted. The arguments come from a language model, so they are 
 read. The repo may be anyone's: its files are read, never run, never through a link, and secrets are masked as each file
 is read, before anything else sees the text."""
 import ast, difflib, html, importlib, math, os, re, stat, subprocess, time, warnings
+from bisect import bisect_right
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from functools import cached_property
@@ -175,6 +176,99 @@ NOT_NAMES = {"if", "for", "while", "switch", "catch", "return", "else", "elif", 
 SETTING = re.compile(r"^(?:export |const |static |final |public )*[A-Z][A-Z0-9_]+\b[^=\n(]{0,60}=(?!=).*", re.M)
 BOILERPLATE = re.compile(r"copyright|licen[sc]e|spdx|coding[:=]|frozen_string_literal|eslint|pylint|noqa|@ts-|use strict|^typed: ", re.I)
 
+# What defines something, in the languages where it can be read by name. The groups, joined by dots, are the name. A match that
+# ends with "(" may only be a call: Marks.defines() looks at what follows the closing bracket. Tried on one line at a time.
+LANG = {e: lang for lang, exts in {"js": "js mjs cjs jsx ts mts cts tsx vue svelte", "c": "c h cc cpp cxx hpp hh", "java": "java cs", "go": "go", "rs": "rs",
+                                   "kt": "kt kts", "swift": "swift", "php": "php", "rb": "rb rbi", "sh": "sh bash zsh"}.items() for e in exts.split()}
+MODS = (r"[ \t]*(?:(?:@\w+|export|default|declare|abstract|async|const|constexpr|public|private|protected|internal|fileprivate|static|final|sealed|partial|readonly|unsafe"
+        r"|override|virtual|open|data|inline|value|inner|suspend|operator|infix|tailrec|external|companion|expect|actual|annotation|enum|extern|pub|mutating|nonmutating"
+        r"|convenience|required|indirect|dynamic|nonisolated|class|get|set)(?:\([\w:., ]{0,60}\))?(?:[ \t]+\"C\")?[ \t]+)*")
+CALL = (r"|[ \t]*(?!(?:return|else|throw|new|delete|goto|case|await|yield|do)\b)(?:[\w:<>,*&\[\]?.@]+[ \t]+){0,8}[*&]*"
+        r"((?:\w+(?:<[\w, ]{0,60}>)?::)*~?(?:operator[^\w\s(]{1,3}|\w+))[ \t]*(?:<[^()\n]{0,80}>[ \t]*)?\(")
+DEFS = {lang: re.compile(p.replace("MODS", MODS)) for lang, p in {
+    "js": r"MODS(?:function\b[ \t]*\*?[ \t]*|(?:class|interface|enum|namespace|module)[ \t]+|type[ \t]+(?=[\w$]+[ \t]*[<=]))([\w$]+)"
+          r"|[ \t]*(?:(?:export|const|let|var|public|private|protected|static|readonly|override)[ \t]+)*(?:(?:module\.)?exports\.)?([\w$.#]+)"
+          r"[ \t]*(?::(?:[^=\n]|=>){0,200}=|[:=])[ \t]*(?:(?:React\.)?(?:useCallback|memo|forwardRef)(?:<[^()\n]{0,80}>)?\([ \t]*)?(?:async\b[ \t]*)?"
+          r"(?:<[^()\n]{0,80}>[ \t]*)?(?:function\b|[\w$]+[ \t]*=>|\()"
+          r"|(?:export[ \t]+)?(?:const|let|var)[ \t]+([\w$]+)[^=\n]{0,200}=(?![=>]).*[({\[][ \t]*$"      # settings, stores and schemas, not in a function
+          r"|[ \t]+(?:(?:public|private|protected|static|async|override|readonly|get|set)[ \t]+|\*[ \t]*)*([\w$#]+)[ \t]*(?:<[^()\n]{0,200}>[ \t]*)?\(",
+    "c": r"[ \t]*#[ \t]*define[ \t]+(\w+)(?=\()|[ \t]*(typedef)[ \t]+(?:struct|union|enum)\b[^;()*\n]*$"
+         r"|MODS(?:class|struct|union|enum|namespace)[ \t]+(?:(?:[A-Z][A-Z0-9_]+(?:\([^()\n]{0,80}\))?|\[\[[^\[\]\n]{0,80}\]\])[ \t]+)?([\w:]+)(?=[^;()=*&\n]*(?:\{|$))" + CALL,
+    "java": r"MODS(?:class|interface|enum|@interface|struct|namespace|record(?:[ \t]+(?:class|struct))?)[ \t]+([\w.]+)" + CALL,
+    "go": r"func[ \t]+(?:\([ \t]*(?:\w+[ \t]+)?\*?[ \t]*(\w+)[^()\n]{0,100}\)[ \t]*)?(\w+)|type[ \t]+(\w+)|[ \t]+(\w+)[ \t]+(?:struct|interface)[ \t]*\{[ \t]*$",
+    "rs": r"MODS(?:fn|struct|enum|union|trait|mod|type|macro_rules!)[ \t]+(\w+)"
+          r"|[ \t]*(?:unsafe[ \t]+)?impl(?><.{0,200}?(?<!-)>(?=[ \t]))?[ \t]++(?>.{0,200}?[ \t]for[ \t]+)?&?(?:'\w+[ \t]+)?(?:mut[ \t]+)?(?:\w+::)*(\w+)",
+    "kt": r"MODS(?:(?:(?:fun[ \t]+)?interface|class|object|typealias)[ \t]+(\w+)|fun[ \t]+(?:<[^()\n]{0,100}>[ \t]*)?(?:([\w.]+)(?:<[^()\n]{0,100}>)?\??\.)?(\w+))",
+    "swift": r"MODS(?:(?:class|struct|enum|protocol|extension|actor|typealias|func)[ \t]+([\w.]+|[^\w\s(]{1,3})|(init|subscript)[?!]?(?:<[^()\n]{0,80}>)?(?=\()|(deinit)\b"
+             r"|(?:lazy[ \t]+)?var[ \t]+(\w+)[ \t]*:[^={\n]+\{[ \t]*$)",
+    "php": r"MODS(?:class|interface|trait|enum|function)[ \t]+&?(\w+)",
+    "rb": r"[ \t]*(?:(?:private|protected|public|private_class_method|module_function)[ \t]+)?(?:(?:class|module)[ \t]+([\w:]+)|def[ \t]+(?:self\.)?([\w.]+[?!]?|[^\w\s(]{1,3}))",
+    "sh": r"[ \t]*(?:function[ \t]+)?([\w:.-]+)[ \t]*\([ \t]*\)[ \t]*(?=[{(#]|$)|[ \t]*function[ \t]+([\w:.-]+)",
+}.items()}
+NOT_DEFS = NOT_NAMES | {"extends", "implements", "super", "do", "try", "synchronized", "sizeof", "defined", "await", "new", "typeof"}
+LEAD = re.compile(r"//|/?\*|#|@[\w.:]+[ \t]*(?:\(.*)?$|\[.*\]$|template[ \t]*<[^;{]*$")
+BODY = re.compile(r"[^;{}()=\n]{0,200}(?:\n[ \t]+(?:throws|where|const|noexcept|override)\b[^;{}()=\n]{0,200})?(?:=>|\n?[ \t]*\{)|\s{0,80}:[^;{}=?]{0,1000}\{")
+# Brackets, and the comments and strings to skip on the way. Each branch starts with a plain character, which keeps the search fast,
+# and matches even when the end is missing, which keeps it linear.
+SLASHED, DOUBLE = r"//(?<!://)[^\n]*|/\*(?:[^*]|\*(?!/))*+(?:\*/)?", r'"(?:[^"\\\n]|\\[\s\S])*+"?'
+SINGLE, LINES = r"'(?<!\w')(?:[^'\\\n]|\\[\s\S])*+'?", r"\\[\s\S]|" + r"""'(?<!\w')[^'\\]*+(?:\\[\s\S][^'\\]*+)*+'?|"(?:[^"\\]|\\[\s\S])*+"?"""
+TOKENS = {
+    "js": SLASHED + r"|/(?:(?<=[(,=:\[!&|?{]/)|(?<=[(,=:\[!&|?{] /)|(?<=return /))(?:[^\\/\[\n]|\\.|\[(?:[^\]\\\n]|\\.)*+\]?)*+/?"
+          + "|" + DOUBLE + "|" + SINGLE + r"|`(?:[^`\\]|\\[\s\S])*+`?|[(){}\[\]]",
+    "php": SLASHED + r"|#(?!\[)[^\n]*|" + LINES + r"|[(){}\[\]]",
+    "sh": r"#(?<=[\s;]#)[^\n]*|" + LINES + "|[{}]",                   # not round ones: a case has them alone
+    "": SLASHED + r"|#[ \t]*el(?:se|if)\b(?:[^#]|#(?![ \t]*endif))*+"      # one side of an #if is enough
+        r'|"""(?:[^"]|"(?!""))*+(?:""")?|"(?<=r#")(?:[^"]|"(?!#))*+(?:"#)?|"(?<=R")\((?:[^)]|\)(?!"))*+(?:\)")?|"(?<=@")[^"]*+(?:""[^"]*+)*+"?|'
+        + DOUBLE + r"|'(?:\\[^\n]{1,10}?'|[^\\'\n]')?|`[^`]*+`?|[(){}\[\]]"}
+TOKENS = {lang: re.compile(p) for lang, p in TOKENS.items()}
+
+
+class Marks:
+    """What a file's brackets say about where things end. Empty if they don't balance: then something was misread, or is broken."""
+
+    def __init__(self, text, lang):
+        self.text, self.lang = text, lang
+        self.ends = {}          # line: (last line of what its brackets open, whether that is a brace)
+        self.partner = {}       # place of a bracket: place of the one that closes it
+        self.quiet = set()      # lines that begin inside a comment or string
+        if lang and lang != "rb" and not self.scan():
+            self.ends, self.partner, self.quiet = {}, {}, set()
+
+    def scan(self):
+        text, stack, line, at = self.text, [], 1, 0
+        for m in TOKENS.get(self.lang, TOKENS[""]).finditer(text):
+            line += text.count("\n", at, m.start())
+            at, end = m.span()
+            c = text[at]
+            if c in "([{":
+                stack.append((c, line, at))
+            elif c in ")]}":
+                if not stack or stack[-1][0] + c not in ("()", "[]", "{}"):
+                    return False
+                _, opened, place = stack.pop()
+                self.ends[opened] = line, c == "}"
+                self.partner[place] = at
+            elif more := text.count("\n", at, end):
+                if end == len(text):
+                    return False        # never closed
+                self.quiet.update(range(line + 1, line + more + 1))
+        return not stack
+
+    def defines(self, m, start, line):
+        """The name that a match of DEFS defines, or ""."""
+        name = ".".join(filter(None, m.groups()))
+        if name in NOT_DEFS:
+            return ""
+        if m[0][-1] == "(":
+            close = self.partner.get(start + m.end() - 1)
+            if not (BODY.match(self.text, close + 1) if close else re.search(r"\)[^;=()]{0,80}\{[ \t]*$|=>", line)):
+                return ""
+        if name == "typedef":           # typedef struct {...} Name;
+            close = self.partner.get(self.text.find("{", start, start + 300), len(self.text))
+            m = re.compile(r"\}[ \t]*(\w+)").match(self.text, close)
+            return m[1] if m else ""
+        return re.sub(r"<[^<>]*>", "", name).replace("::", ".").replace(".prototype.", ".")
+
 
 def key(name):
     """'ml.py', 'Bundle.callers()' and 'cross val' in one form, so they can be compared: lower case, letters, digits, dots."""
@@ -196,6 +290,7 @@ class File:
         if self.kind == 2 and text.startswith("#!") and path[0] != ".":
             self.kind = 0
         self.markdown = self.ext in ("md", "mdx", "markdown")
+        self.lang = LANG.get(self.ext) or ("sh" if self.ext not in CODE and re.match(r"#!.*sh\b", text) else "")
         self.text = mask(text, self.code and self.ext not in ("sh", "bash", "zsh", "fish") and not re.match(r"#!.*sh\b", text))
         self.lower = lower(self.text)
         self.size = len(self.text)
@@ -209,6 +304,8 @@ class File:
         """Everything defined here, quickly: enough to know which files are worth parsing."""
         if self.markdown:
             return [d[0] for d in self.rough]
+        if self.lang:
+            return [d[0].rsplit(".", 1)[-1] for d in self.rough[:5000]]
         found = [a or b or c for a, b, c in DEF.findall(self.text) if c not in NOT_NAMES] if self.code else []
         return found[:5000]
 
@@ -218,20 +315,31 @@ class File:
 
     @cached_property
     def rough(self):
-        """Definitions by indentation, for any language. A Markdown heading defines its section."""
-        out, open_, last, lead, fence = [], [], 0, 0, ""        # open_: (depth, place in out)
+        """Definitions by indentation, for any language, and by brackets where they are known. A Markdown heading defines its section."""
+        out, open_, last, lead, fence, at = [], [], 0, 0, "", 0
+        marks = Marks(self.text, self.lang)
+        # open_: [depth, place in out, line its brackets end on, whether that ends it, is it a function in C or the like]
 
-        def close(depth):
-            while open_ and open_[-1][0] >= depth:
+        def close(depth, chained=False):
+            while open_ and n > open_[-1][2] and (open_[-1][0] >= depth or open_[-1][3] and not chained):
                 out[open_.pop()[1]][2] = last
 
         if not self.code and not self.markdown:
             return out
+        ends = defaultdict(list)        # in Ruby: {depth: lines with an "end" there}
+        for n, line in enumerate(self.lines if self.lang == "rb" else (), 1):
+            if re.match(r"[ \t]*end\b", line):
+                ends[len(line) - len(line.lstrip())].append(n)
         for n, line in enumerate(self.lines, 1):
+            start, at = at, at + len(line) + 1
             bare = line.strip()
             if not bare:
                 lead = 0
                 continue
+            if n in marks.quiet:
+                last = n
+                continue
+            call = False
             if self.markdown:
                 if bare.startswith(("```", "~~~")):
                     fence = "" if fence == bare[:3] else fence or bare[:3]
@@ -239,19 +347,39 @@ class File:
                 depth, name = (len(m[1]), m[2].strip("# \t*`")) if m else (0, "")
             else:
                 depth = len(line) - len(line.lstrip())
-                close(depth + (bare[0] in "{)}]"))      # a bracket belongs to what is open at its own depth
-                m = DEF.match(line[:400])
-                name = m[m.lastindex] if m and m[3] not in NOT_NAMES else ""
+                close(depth + (bare[0] in "{)}]" or bool(self.lang) and bare[:5] == "where"), bare[0] == ".")      # a bracket belongs to what is open at its own depth
+                if self.lang:
+                    m = DEFS[self.lang].match(line[:400])
+                    name = marks.defines(m, start, line[:400]) if m else ""
+                    call = bool(name) and m[0][-1] == "(" and self.lang in ("c", "java")
+                    if call and open_ and open_[-1][4]:         # LIST_FOREACH(x, y) { inside a function
+                        name = ""
+                else:
+                    m = DEF.match(line[:400])
+                    name = m[m.lastindex] if m and m[3] not in NOT_NAMES else ""
             if name:
                 if self.markdown:
                     close(depth)
                 prefix = out[open_[-1][1]][0] + "." if open_ and not self.markdown else ""
                 open_ = open_[:50]              # deeper than any real code
-                open_.append((depth, len(out)))
+                end = 0
+                if self.lang == "rb":
+                    after = next((l for l in self.lines[n:n + 50] if l.strip()), "")
+                    there = ends[depth][bisect_right(ends[depth], n):][:1] if len(after) - len(after.lstrip()) > depth or after.strip() == "end" else ()
+                    end = there[0] if there else 0
+                open_.append([depth, len(out), end, False, call])
                 out.append([prefix[-200:] + name, lead or n, n, ""])
+            if open_ and n in marks.ends and marks.ends[n][0] >= open_[-1][2]:
+                end, brace = marks.ends[n]
+                open_[-1][2:4] = end, brace and self.lines[end - 1].rstrip().endswith(("}", ";", ")"))
             comment = not self.markdown and bare.startswith(("@", "//", "/*", "*", "#", "--"))
+            if self.lang:       # @State var x and #include are not about the next line, but [HttpGet] and template <T> are
+                comment = bool(LEAD.match(bare[:400])) and not (self.lang == "c" and bare[0] == "#")
+                if comment and n in marks.ends:         # @Component({, and what it holds
+                    marks.quiet.update(range(n + 1, marks.ends[n][0] + 1))
             lead = (lead or n) if comment else 0
             last = n
+        n = math.inf
         close(-1)
         return out
 
@@ -617,7 +745,7 @@ class Repo:
         sure = ([f for f in by_file if f.path.lower() == name.strip().lower().removeprefix("./")]
                 or [f for f in by_file if f.ext and want.endswith("." + f.ext)]
                 or [f for f in files if f.kind == 1 and "/" not in f.path and stem(f) == want])
-        found, left = [], PARSE_MAX
+        found, within, left = [], [], PARSE_MAX
         if not sure:
             tail = want.rsplit(".", 1)[-1]
             said = re.sub(r"\(.*", "", name.strip().lower().replace("::", "."), flags=re.S)
@@ -631,6 +759,9 @@ class Repo:
                         k = key(d[0])
                         if (f".{full(f)}.{k}").endswith("." + want) or (f".{stem(f)}.{k}").endswith("." + want):
                             found.append((f, d))
+                        elif f.lang and k.endswith("." + tail) and (f".{full(f)}.{tail}".endswith("." + want) or f".{stem(f)}.{tail}".endswith("." + want)):
+                            within.append((f, d))       # main.go: Serve, for Server.Serve
+            found = found or within
             # step_43_2 and step_4_32 look the same without their underscores
             found = [x for x in found if ("." + x[1][0].lower()).endswith("." + said)] or found
         if not found and (at := sure or by_file or [f for f in files if ("." + stem(f)).endswith("." + want)]):
@@ -765,12 +896,12 @@ class Repo:
         for f in self.files():
             if f.kind < 3:
                 text = plain(f.text) if f.kind == 1 else " ".join(f.names[:500])
-                count.update(dict.fromkeys(re.findall(r"(?<![\w'’])[A-Za-z][A-Za-z0-9]{2,20}(?![\w'’])", text), 1 + 3 * f.path.lower().startswith("readme")))
+                count.update(dict.fromkeys(re.findall(r"(?<![\w'’])[A-Za-z][A-Za-z0-9_]{2,30}(?![\w'’])", text), 1 + 3 * f.path.lower().startswith("readme")))
         out = {self.name.lower(): self.name}
         for word, _ in count.most_common():
             w = word.lower()
-            forms = {w, re.sub(r"ies$", "y", w), *(w.removesuffix(e) + more for e in ("s", "es", "d", "ed", "r", "er", "ing", "n") for more in ("", "e"))}
-            if len(out) < most and not forms & english:
+            forms = {w, re.sub(r"(ies|ier|iest|ied)$", "y", w), re.sub(r"(.)\1(ed|er|est|ing)$", r"\1", w), *(w.removesuffix(e) + more for e in ("s", "es", "d", "ed", "r", "er", "est", "ing", "n") for more in ("", "e"))}
+            if len(out) < most and not forms & english and not w.startswith("test_"):
                 out.setdefault(w, word)
         return list(out.values())
 
