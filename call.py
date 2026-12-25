@@ -203,7 +203,7 @@ class Call:
 
 
 LEAVE = re.compile(r"leave call", re.I)
-SIGNED_OUT = "Subhi is signed out of its Google account. On the Mac, run: python call.py signin"
+SIGNED_OUT = "Subhi is signed out of its Google account. On the Mac, run: ./subhi signin"
 
 
 async def join(call, url, on_waiting):

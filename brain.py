@@ -41,6 +41,7 @@ WAIT_FOR_REPO = 20  # seconds after a question that it is still worth answering 
 BYE = "Okay, I'll leave you to it. Bye!"
 OPENER = "Okay, so"  # ready-made, spoken while the first words of the answer are being voiced
 STOP = re.compile(r"\b(stop|be quiet|enough|shut up|thank you,? that's all)\b", re.I)
+ABOUT = re.compile(r"\b(how|what|why|when|where|which|who|if|do|does|did|is|are)\b", re.I)  # "how do I stop the worker?"
 # All that is left of "Subhi, you can leave now, thanks" once the name and the small talk are gone. Nothing longer matches.
 SMALL_TALK = re.compile(r"\b(subhi|ok|okay|so|hey|hi|alright|right|great|well|thanks|thank you|that s (all|it|enough)|stop and|enough|please|now|just|then|bye"
                         r"|goodbye)\b")
@@ -275,19 +276,24 @@ class Subhi:
         self.unready = READING  # the answer to anything while there is no repo. Change it if the repo can't be read
         self.heard, self.past = deque(maxlen=10), []  # this call only, never written to disk
         self.question, self.asked, self.task = "", 0, None
+        self.turn = asyncio.Lock()  # a typed question and a spoken one may come at the same moment
         self.checking = False  # said "Let me check", and has not answered yet
         self.answered, self.spent = 0, 0  # questions, and dollars: a reply cut off midway doesn't report its cost
 
     async def on_text(self, text, named, typed=False):
+        async with self.turn:
+            await self._on_text(text, named, typed)
+
+    async def _on_text(self, text, named, typed):
         now = time.monotonic()
         text = tidy(text) if named else text
         before = list(self.heard)
         self.heard.append(text)
-        going_on = self.question and now - self.asked < OPEN_FOR
+        going_on = not typed and self.question and now - self.asked < OPEN_FOR
         if not named and not going_on:
             return
         question = f"{self.question} {text}" if going_on else text
-        stop = named and STOP.search(text) and len(text.split()) <= 6 and not self.told_to_leave(question)
+        stop = named and STOP.search(text) and len(text.split()) <= 6 and not ABOUT.search(text) and not self.told_to_leave(question)
         if self.repo is None and not stop and not ASKS.search(question) and not self.told_to_leave(question):
             self.question, self.asked = question, now  # a Mention, so far. A question still waiting for the repo stays
             return

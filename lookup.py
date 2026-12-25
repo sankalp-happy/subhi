@@ -19,7 +19,7 @@ READ_FOR = 25           # seconds: what a hostile repo can cost. A few thousand 
 PARSE_MAX = 600_000     # characters of Python parsed properly in one Lookup, the rest is read by indentation
 CODE_FIRST, RESULTS_FIRST = "Let me check the code.", "Let me check the results."
 RELATED = 4500          # characters in Repo.related()
-INDEX_MAX = 12_000_000  # characters of code and docs that Repo.related() can find, main code first
+INDEX_MAX = 1_500_000   # words, counted once per part, that Repo.related() can find, main code first: about 200 MB
 FILLER = set("a an and are as at be by can code do does for from function how in is it its of on or that the their "
              "this to use used uses using was we what when where which who why with you".split())
 TALK = FILLER | set("subhi check verify confirm tell explain right correct actually say please look question project repo".split())
@@ -540,15 +540,12 @@ class Repo:
         for f in self.files():
             if f.kind == 4 or not f.text.strip():
                 continue
-            size += f.size
-            if size > INDEX_MAX:
-                break
             # each line belongs to the innermost thing it is in; what is left over, such as settings, goes in blocks
             owner = [None] * len(f.lines)
             for i, (_, first, last, _) in enumerate(f.rough):
                 owner[first - 1:last] = [i] * (last - first + 1)
             start = 0
-            while start < len(owner):
+            while start < len(owner) and size < INDEX_MAX:
                 end = start + 1
                 while end < len(owner) and owner[end] == owner[start] and end - start < 60:
                     end += 1
@@ -557,8 +554,9 @@ class Repo:
                     name = f.rough[owner[start]][0] if owner[start] is not None else ""
                     count = Counter(terms(text))
                     length = sum(count.values())
-                    for t in terms(f"{name} {f.path}"):     # what it is called says most about it
+                    for t in terms(f"{name[-100:]} {f.path[-100:]}"):     # what it is called says most about it
                         count[t] += 3
+                    size += len(count)
                     for t, n in count.items():
                         where[t][len(parts)] = n
                     parts.append((f, name, start + 1, end, length))

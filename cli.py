@@ -91,7 +91,8 @@ def account():
 
 def saved_repos():
     names = repos.saved()
-    assert names, "none saved, so only links to public ones will work. Save one with: ./subhi add FOLDER"
+    if not names:
+        return "none saved yet, so only links to public ones. Save your own with: ./subhi add FOLDER"
     for name in names:
         repos.close_repo(repos._open(name, None)[0])
     return ", ".join(names)
@@ -218,7 +219,9 @@ def main(command="start", *args):
     elif command == "add" and len(args) in (1, 2):
         add(*args)
     elif command == "ask" and len(args) <= 2:
-        asyncio.run(ask(args[0] if args else None, args[1] if len(args) > 1 else None, aloud))
+        if len(args) == 1 and " " in args[0] and args[0] not in repos.saved():
+            args = [None, *args]  # a question about the last repo
+        asyncio.run(ask(*args, *[None] * (2 - len(args)), aloud))
     elif command == "call" and len(args) in (1, 2) and (link := call.meet_link(args[0])):
         asyncio.run(call.by_hand(link, args[1] if len(args) > 1 else None))
     else:

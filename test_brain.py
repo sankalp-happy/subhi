@@ -120,6 +120,19 @@ async def check_turns():
     await asyncio.sleep(0.3)
     assert asked == ["Subhi, is it fast?"] and spoken[-3:] == [brain.OPENER, "One.", "Two."], (asked, spoken)
     loud = time.monotonic() - 1
+    # nor does it become part of what was said before it
+    await hear("I set up Subhi yesterday", True)
+    asked.clear()
+    await subhi.on_text("Subhi, is it fast?", True, typed=True)
+    await asyncio.sleep(0.3)
+    assert asked == ["Subhi, is it fast?"], asked
+    # typed and spoken at the same moment: one reply, and "stop" ends it
+    await subhi.on_text("Subhi, explain it", True, typed=True)
+    asked.clear(), spoken.clear()
+    await asyncio.gather(subhi.on_text("Subhi, what is A?", True, typed=True), subhi.on_text("Subhi, what is B?", True))
+    await asyncio.sleep(0.4)
+    assert [s for s in spoken if s != "<hush>"] == [brain.OPENER, "One.", "Two."], spoken
+    assert (await hear("Subhi, how to stop the worker?", True))[0] and (await hear("Subhi, is that enough?", True))[0]
     wait, brain.GIVE_UP = 0.2, 0.1
     assert await hear("Subhi, hello?", True) == (["Subhi, hello?"], [brain.SORRY])
     brain.think, brain.GIVE_UP = real, 4

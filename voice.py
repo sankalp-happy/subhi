@@ -23,7 +23,7 @@ def _speech(text):
     if _model is None:
         # Once downloaded, never go online for it again. The library reads this as it is imported
         saved = Path(os.environ.get("HF_HOME", "~/.cache/huggingface")).expanduser() / "hub" / f"models--{MODEL.replace('/', '--')}"
-        if any(saved.glob(f"snapshots/*/voices/{VOICE}*")):
+        if any(any(s.glob(f"voices/{VOICE}*")) and any(s.glob("*.safetensors")) for s in saved.glob("snapshots/*")):
             os.environ |= {"HF_HUB_OFFLINE": "1", "HF_HUB_DISABLE_PROGRESS_BARS": "1"}
         logging.getLogger("phonemizer").setLevel(logging.ERROR)
         with contextlib.redirect_stdout(io.StringIO()):
