@@ -4,10 +4,12 @@
   python call.py https://meet.google.com/abc-defg-hij [--repo NAME_OR_LINK]
 
 Without --repo it reads the last one it was given. To call Subhi from another device, see server.py."""
-import argparse, asyncio, base64, difflib, fcntl, functools, json, os, re, signal, subprocess, sys, time, traceback
+import argparse, asyncio, base64, difflib, fcntl, functools, json, os, re, signal, subprocess, sys, tempfile, time, traceback
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import numpy as np
 from playwright.async_api import Error, TimeoutError as PageTimeout, async_playwright
@@ -16,13 +18,15 @@ from playwright.sync_api import sync_playwright
 import brain, repos, voice
 
 HERE = Path(__file__).resolve().parent
-SHOT = HERE / "build/join-failed.png"
 PROFILE = HERE / "profile"  # holds Subhi's Google session: treat it like a password
 MEET = "https://meet.google.com"  # test_call.py puts its own page here. Nothing in a request can
 MAX_MINUTES = 60
 MAX_SILENCE = 5  # minutes without a sound before Subhi leaves, for when everyone else has gone
 FIRST_WAIT = 15  # the same, before anyone has made a sound: Subhi may be early
 JOIN_WAIT, ADMIT_WAIT = 45, 300  # seconds for Meet to show its join button, and for someone to let Subhi in
+BACK, BREATH = 2, 10  # times that Subhi goes back into a call it lost by accident, and seconds before the second try
+EARS = 4  # transcribers for one call: the first, and those that take over when one dies
+HINTS = 50  # words from the repo that the transcriber is told to expect
 SHOW_WORDS = True  # print what is said on the call
 DESK = ThreadPoolExecutor()  # opens and closes repos
 
@@ -63,7 +67,7 @@ async def get_ready():
     """What every call needs. Loading the voice took 40 s once; when it is all there already this takes no time."""
     await asyncio.to_thread(build_ears)
     for text in (brain.OPENER, brain.READING, brain.SORRY, brain.LATE, brain.UNSURE, brain.BYE, brain.greeting(None),
-                 "Let me check the code."):
+                 "Let me check the code.", "I couldn't find that in the project."):
         await voice.prepare(text)
 
 
@@ -101,7 +105,16 @@ class Call:
         self.seconds = self.seconds_loud = 0  # of call audio received, and how much of it was not silence
         self.last_loud = time.monotonic()
         self.talk_until, self.told = 0, ""
-        self.page, self.closing, self.deaf = None, [], False
+        self.page, self.closing, self.deaf, self.crashed = None, [], False, False
+        self.unheard = deque(maxlen=470)  # the last 30 s of sound, less what has been transcribed
+        self.folder = tempfile.TemporaryDirectory(prefix="subhi-words-")  # deleted with this object
+        self.hints = Path(self.folder.name, "hints")
+
+    def expect(self, words):
+        """Names from the repo that the transcriber should listen for. It looks at this file before each piece."""
+        new = self.hints.with_suffix(".new")
+        new.write_text("\n".join(words))
+        new.replace(self.hints)
 
     async def __aenter__(self):
         try:
@@ -118,13 +131,23 @@ class Call:
             PROFILE, channel="chromium", headless=False, locale="en-US", args=self.ARGS, timeout=60_000,
             handle_sigint=False, handle_sigterm=False)  # Ctrl+C is ours to handle, so that Subhi can leave first
         self.closing.append(ctx.close)
-        self.ears = await asyncio.create_subprocess_exec(
-            build_ears(), "Subhi", stdin=subprocess.PIPE, stdout=subprocess.PIPE, start_new_session=True)
+        self.exe = build_ears()
+        await self._start_ears()
         self.reader = asyncio.create_task(self._read())
         self.closing.append(self._deafen)
         await ctx.expose_function("__subhiHear", self._hear)
         await ctx.add_init_script(path=HERE / "hook.js")
-        self.page = ctx.pages[0] if ctx.pages else await ctx.new_page()
+        self._use(ctx.pages[0] if ctx.pages else await ctx.new_page())
+
+    def _use(self, page):
+        self.page, self.crashed = page, False
+        page.on("crash", lambda _: setattr(self, "crashed", True))
+
+    async def new_page(self):
+        """In place of a crashed one, which can't be used for anything again."""
+        old = self.page
+        self._use(await self.ctx.new_page())
+        await old.close()
 
     async def __aexit__(self, *_):
         while self.closing:
@@ -134,7 +157,15 @@ class Call:
             except Exception as e:
                 log(f"  (while closing: {type(e).__name__})")
 
+    async def _start_ears(self):
+        self.ears = await asyncio.create_subprocess_exec(
+            self.exe, "Subhi", self.hints, stdin=subprocess.PIPE, stdout=subprocess.PIPE, start_new_session=True)
+        for pcm in self.unheard:
+            self.ears.stdin.write(pcm)
+        self.unheard.clear()  # so that sound which makes it crash is tried only once more
+
     async def _deafen(self):
+        self.deaf = True
         self.ears.stdin.close()  # it finishes what it is transcribing, then ends
         try:
             await asyncio.wait_for(asyncio.gather(self.reader, return_exceptions=True), 5)
@@ -152,15 +183,26 @@ class Call:
         if np.abs(np.frombuffer(pcm, "<i2")).max(initial=0) > 160:
             self.seconds_loud += len(pcm) / 32000
             self.last_loud = time.monotonic()
+        self.unheard.append(pcm)
         if not self.ears.stdin.is_closing():
             self.ears.stdin.write(pcm)
 
     async def _read(self):
-        async for line in self.ears.stdout:
-            r = json.loads(line)
-            if self.deaf:
-                continue
-            await self.on_text(r["text"], any(brain.NAME.search(t) for t in [r["text"], *r["guesses"]]))
+        """Pass on what the transcriber writes. If it dies, another carries on from the sound it had not got to."""
+        for left in reversed(range(EARS)):
+            async for line in self.ears.stdout:
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue  # it died in the middle of a line
+                while len(self.unheard) > 5:  # 0.3 s, for a next sentence that has begun already
+                    self.unheard.popleft()
+                if not self.deaf:
+                    await self.on_text(r["text"], any(brain.NAME.search(t) for t in [r["text"], *r["guesses"]]))
+            if self.deaf or not left:
+                return
+            log(f"  (the transcriber ended with {await self.ears.wait()}: starting it again)")
+            await self._start_ears()
 
     def quiet_for(self):
         return time.monotonic() - self.last_loud
@@ -173,77 +215,145 @@ class Call:
             pass  # the page has gone, and Subhi's voice with it
 
     async def say(self, text):
+        """Returns the seconds of speech still to play. A sentence that can't be said is skipped: the rest still counts."""
         self.on_say(text)
-        pcm, rate = await voice.speech(text)
-        left = await self.page.evaluate("([b, r]) => window.__subhi.play(b, r)", [base64.b64encode(pcm).decode(), rate])
+        try:
+            pcm, rate = await voice.speech(text)
+            left = await self.page.evaluate("([b, r]) => window.__subhi.play(b, r)", [base64.b64encode(pcm).decode(), rate])
+        except Exception as e:
+            log(f"  (couldn't say a sentence: {type(e).__name__})")
+            return self.talking_for()
         self.talk_until = time.monotonic() + left
         return left
 
     async def tell(self, text):
-        """Say something that isn't an answer. Failing to is no reason to end the call."""
+        """Say something that isn't an answer."""
         words("Subhi:", text)
         self.told = text
-        try:
-            await self.say(text)
-        except Exception as e:
-            log(f"  (couldn't say that: {type(e).__name__})")
+        await self.say(text)
 
     def talking_for(self):
         return max(self.talk_until - time.monotonic(), 0)
 
+    def button(self, name):
+        return self.page.get_by_role("button", name=name).first
+
+    async def there(self, locator):
+        try:
+            return await locator.first.is_visible() and await locator.first.is_enabled(timeout=1000)
+        except Error:
+            if self.crashed or self.page.is_closed():
+                raise
+            return False  # the page was just moving on
+
+    async def put_away(self):
+        """Close a pop-up that only wants to be seen. One that asks for a decision stays, even if joining fails over it."""
+        with suppress(Error):
+            if await self.button(POP_UP).is_visible():
+                await self.page.get_by_role("button", name=POP_UP).last.click(timeout=1000)  # the last is on top
+
+    async def press(self, button):
+        """Whether it could be clicked, once nothing lies over it."""
+        for _ in range(4):
+            await self.put_away()
+            try:
+                await button.click(timeout=2000)
+                return True
+            except Error:
+                if self.crashed or self.page.is_closed():
+                    raise
+        return False
+
+    async def screen(self):
+        """Meet's headings and buttons, to explain a failure. No picture, and no addresses: those would show who is there."""
+        try:
+            return re.sub(r"\S+@\S+", "(address)", " / ".join(await self.page.evaluate(SCREEN)))[:200]
+        except Error:
+            return ""
+
+    async def whereabouts(self):
+        """"in" the call, "lost" if an accident took Subhi out and it may go back, or else why the call is over."""
+        try:
+            if await self.button(LEAVE).count():
+                return "in"
+            deadline = time.monotonic() + JOIN_WAIT
+            while not self.crashed:
+                await asyncio.sleep(2)  # for Meet to say why, or to find its connection again
+                if await self.button(LEAVE).count():
+                    return "in"
+                text = await self.page.evaluate("document.body.innerText")
+                if REMOVED.search(text):
+                    return "Subhi was removed from the call."
+                if OVER.search(text) or not LOST.search(text):
+                    words(f"  (Meet showed: {await self.screen()})")
+                    return "The call ended."
+                if await self.there(self.button(REJOIN)):
+                    return "lost"
+                if time.monotonic() > deadline:
+                    return "Subhi lost its connection to the call, and Meet offered no way back in."
+        except Error:
+            pass  # crashed or closed, or just moving on: then the next look will tell
+        return "lost" if self.crashed else "in"
+
     async def part(self):
         """Leave by the button, so that Subhi doesn't linger in the call as a ghost."""
-        try:
-            button = self.page.get_by_role("button", name=LEAVE).first
-            if await button.is_visible():
-                await button.click(timeout=2000)
+        with suppress(Error):
+            if await self.button(LEAVE).is_visible() and await self.press(self.button(LEAVE)):
                 await asyncio.sleep(1)
-        except Error:
-            pass
 
 
+# Meet's own words, as far as they are known. Its page changes, so a failure also says what was on the screen.
 LEAVE = re.compile(r"leave call", re.I)
+JOIN = re.compile(r"^(ask to join|join now|join anyway|switch here)$", re.I)  # the last if Meet thinks Subhi never left
+REJOIN = re.compile(r"^rejoin$", re.I)
+POP_UP = re.compile(r"^(got it|dismiss|not now|no thanks)$", re.I)
+MICROPHONE = re.compile(r"turn on microphone", re.I)
+DENIED = re.compile(r"denied your request", re.I)
+REFUSED = re.compile(r"(can[’']t|cannot|not allowed to|unable to) join (this|the)|no one responded to your request", re.I)
+REMOVED = re.compile(r"removed (you )?from (the|this)|been removed", re.I)
+OVER = re.compile(r"(call|meeting) (has |was )?ended|ended (the|this) (call|meeting)", re.I)
+LOST = re.compile(r"lost (your|the) (network |internet )?connection|connection (was |is )?lost|network (problem|error)", re.I)
+SCREEN = """() => [...new Set([...document.querySelectorAll("h1, h2, [role=heading], [role=alert], [role=dialog], button")]
+    .filter((e) => e.checkVisibility()).flatMap((e) => e.innerText.split("\\n")).map((s) => s.trim())
+    .filter((s) => /^[A-Z]/.test(s)))]"""  # the names of Meet's icons are text too, in small letters
 SIGNED_OUT = "Subhi is signed out of its Google account. On the Mac, run: ./subhi signin"
 
 
 async def join(call, url, on_waiting):
-    """Returns the Leave button, and whether someone had to let Subhi in."""
-    page = call.page
-
-    async def there(locator):
-        try:
-            return await locator.first.is_visible() and await locator.first.is_enabled(timeout=1000)
-        except Error:
-            if page.is_closed():
-                raise
-            return False  # the page was just moving on
+    """Into the call, or back into it. Returns whether someone had to let Subhi in."""
+    page, there = call.page, call.there
 
     async def failed(code, message):
+        seen = await call.screen()
+        log(f"{code} at {urlsplit(page.url).hostname}. On the screen: {seen or 'nothing'}")
+        return CallError(code, f"{message} Meet showed: {seen}" if seen and code != "signed_out" else message)
+
+    if await there(call.button(REJOIN)):
+        await call.press(call.button(REJOIN))
+    else:
+        await call.ctx.grant_permissions(["microphone"], origin=MEET)
         try:
-            await page.screenshot(path=SHOT)
-            log(f"{code} at {page.url}. Screenshot: {SHOT}")
-        except Error:
-            pass
-        return CallError(code, message)
+            await page.goto(url.replace("https://meet.google.com", MEET, 1) + "?hl=en")
+        except PageTimeout:
+            pass  # slow, but the button may be there all the same
+        except Error as e:
+            if call.crashed or page.is_closed():
+                raise
+            log("Meet's page didn't open:", *re.findall(r"net::\w+", str(e))[:1])
+            raise CallError("no_join_button", "Meet's page didn't open. Check the Mac's internet connection.") from None
 
-    await call.ctx.grant_permissions(["microphone"], origin=MEET)
-    try:
-        await page.goto(url.replace("https://meet.google.com", MEET, 1) + "?hl=en")
-    except PageTimeout:
-        pass  # slow, but the button may be there all the same
-    except Error:
-        if page.is_closed():
-            raise
-        raise await failed("no_join_button", "Meet's page didn't open. Check the Mac's internet connection.") from None
-
-    ask = page.get_by_role("button", name=re.compile(r"^(ask to join|join now)$", re.I))
+    ask, leave = call.button(JOIN), call.button(LEAVE)
+    denied, refused = page.get_by_text(DENIED), page.get_by_text(REFUSED)
     # Meet asks a guest for a name, and never someone who is signed in
     guest = page.get_by_role("textbox", name=re.compile("your name", re.I)).or_(
         page.get_by_placeholder(re.compile("your name", re.I)))
     deadline = time.monotonic() + JOIN_WAIT
-    while not await there(ask):  # greyed out for a guest who has given no name
+    while not await there(leave) and not await there(ask):  # greyed out for a guest who has given no name
+        await call.put_away()
         if await there(guest):
             raise await failed("signed_out", SIGNED_OUT)
+        if await there(refused):
+            raise await failed("not_admitted", "Meet doesn't let Subhi into this call.")
         if time.monotonic() > deadline:
             sign_in = re.compile(r"^sign in$", re.I)
             if page.url.startswith("https://accounts.google.com/") or await there(
@@ -252,31 +362,31 @@ async def join(call, url, on_waiting):
             raise await failed("no_join_button", "Meet didn't show a way to join. Check that the link is right and the call "
                                                  "is open to Subhi's account.")
         await asyncio.sleep(0.25)
-    try:
-        label = (await ask.first.inner_text()).strip()
+    asked = False
+    if not await there(leave):  # "Rejoin" may lead straight back in
+        label = ""
+        with suppress(Error):
+            label = (await ask.inner_text(timeout=2000)).strip()
         log(f"clicking: {label}")
-        await ask.first.click()
-    except Error:
-        if page.is_closed():
-            raise
-        raise await failed("no_join_button", "Meet's join button didn't work. Try again.") from None
-    asked = "ask" in label.lower()
-    if asked:
-        on_waiting()
-        log("waiting for you to admit Subhi (up to 5 minutes)")
-    leave = page.get_by_role("button", name=LEAVE)
-    refused = page.get_by_text(re.compile(r"denied your request|you can[’']t join this", re.I))
+        if not await call.press(ask):
+            raise await failed("no_join_button", "Meet's join button didn't work. Try again.")
+        asked = "ask" in label.lower()
+        if asked:
+            on_waiting()
+            log("waiting for you to admit Subhi (up to 5 minutes)")
     deadline = time.monotonic() + ADMIT_WAIT
     while not await there(leave):
-        no = await there(refused)
-        if no or time.monotonic() > deadline:
-            raise await failed("not_admitted", "Subhi's request to join was turned down." if no else
-                               "Nobody let Subhi into the call within 5 minutes.")
+        await call.put_away()
+        if await there(denied):
+            raise await failed("not_admitted", "Subhi's request to join was turned down.")
+        if await there(refused):
+            raise await failed("not_admitted", "Meet didn't let Subhi into the call.")
+        if time.monotonic() > deadline:
+            raise await failed("not_admitted", "Nobody let Subhi into the call within 5 minutes.")
         await asyncio.sleep(0.25)
-    unmute = page.get_by_role("button", name=re.compile(r"turn on microphone", re.I))
-    if await unmute.count():
-        await unmute.first.click()
-    return leave, asked
+    if await there(call.button(MICROPHONE)) and not await call.press(call.button(MICROPHONE)):
+        log("  (couldn't turn on Subhi's microphone in Meet: nobody may hear it)")
+    return asked
 
 
 async def unless(stop, work):
@@ -305,6 +415,7 @@ async def attend(url, open_repo, on_status=None, stop=None, changes=None, budget
     asked: an asyncio.Queue; a question put in it is answered aloud, as if someone had asked Subhi."""
     stop, changes = stop or asyncio.Event(), changes or asyncio.Queue()
     ended, arrived, greeted, typing = "Subhi was told to leave.", None, asyncio.Event(), []
+    backs, checked = 0, None  # times Subhi went back into the call, and the last answer looked at for mistakes
     state = {"status": "joining", "minutes": 0, "questions": 0, "cost": 0, "error": None}
 
     def show(**news):
@@ -321,7 +432,13 @@ async def attend(url, open_repo, on_status=None, stop=None, changes=None, budget
         words("heard:", text, "  <- my name" if named else "  <- my own voice" if echo else "")
         if on_line and not echo:
             on_line("asked" if named else "heard", brain.tidy(text) if named else text)
-        await subhi.on_text(text, named)
+        await pass_on(text, named)
+
+    async def pass_on(text, named, typed=False):
+        try:
+            await subhi.on_text(text, named, typed)
+        except Exception:  # no reason to stop listening
+            traceback.print_exc()
 
     def on_say(text):
         if on_line and text != brain.OPENER:
@@ -338,7 +455,22 @@ async def attend(url, open_repo, on_status=None, stop=None, changes=None, budget
             words("typed:", text)
             if on_line:
                 on_line("asked", text)
-            await subhi.on_text(text, True, typed=True)
+            await pass_on(text, True, typed=True)
+
+    async def own_up():
+        """The Subhi class says sorry when the model fails or is slow. This is for any other mistake while answering."""
+        nonlocal checked
+        task = subhi.task
+        if task and task.done() and task is not checked:
+            checked = task
+            if not task.cancelled() and task.exception():
+                traceback.print_exception(task.exception())
+                subhi.question = ""
+                await call.tell(brain.SORRY)
+
+    async def goodbye(text):
+        await call.tell(text)
+        await asyncio.sleep(call.talking_for() + 0.5)
 
     async def leave():
         nonlocal ended
@@ -354,6 +486,7 @@ async def attend(url, open_repo, on_status=None, stop=None, changes=None, budget
             try:
                 repo = await asyncio.wrap_future(opening)
                 await asyncio.to_thread(repo.brief)  # so that the first question doesn't wait for it
+                words_of_repo = await asyncio.to_thread(repo.jargon, HINTS)
             except asyncio.CancelledError:
                 opening.add_done_callback(close_when_open)
                 raise
@@ -374,13 +507,15 @@ async def attend(url, open_repo, on_status=None, stop=None, changes=None, budget
                 subhi.unready = wrong
             else:
                 subhi.repo = repo
+                call.expect(words_of_repo)
                 log(f"repo: {repo.name} {repo.commit}")
             now = subhi.repo
             show(repo={"name": now and now.name, "commit": now and now.commit, "status": "ready" if now else "failed"},
                  error={"code": "repo_failed", "message": wrong} if wrong else None)
             try:
-                for text in (repo.checking.values() if repo else ()):
-                    await voice.prepare(text)
+                with suppress(Exception):  # it is voiced when needed instead
+                    for text in (repo.checking.values() if repo else ()):
+                        await voice.prepare(text)
                 pending = subhi.task and not subhi.task.done()
                 if old and repo and pending:
                     await asyncio.wait([subhi.task])  # it may still be answering from the old one
@@ -397,10 +532,45 @@ async def attend(url, open_repo, on_status=None, stop=None, changes=None, budget
                     DESK.submit(repos.close_repo, old)
             opener = await changes.get()
 
+    async def go_in():
+        try:
+            return await join(call, url, lambda: show(status="waiting_for_admission"))
+        except Error:
+            if not call.crashed:
+                raise
+            raise CallError("crashed", "Meet's page crashed while Subhi was joining. Try again.") from None
+
+    async def go_back():
+        """Into the same call after an accident. Returns None, or why Subhi isn't there."""
+        nonlocal backs
+        why = f"It had already gone back in {BACK} times."
+        await subhi.drop()  # the rest of an answer makes no sense after a gap
+        while backs < BACK:
+            backs += 1
+            log("lost the call: going back in")
+            show(status="joining")
+            try:
+                if call.crashed:
+                    await call.new_page()
+                await go_in()
+            except CallError as e:
+                why = e.message
+                if e.code not in ("no_join_button", "crashed"):
+                    break  # refused, or signed out. Asking again would only be a nuisance
+                await asyncio.sleep(BREATH if backs < BACK else 0)
+                continue
+            show(status="in_call")
+            log("back in the call")
+            call.last_loud = time.monotonic()
+            if greeted.is_set():
+                await call.tell("Sorry, I dropped out for a moment. If you asked me something, please ask again.")
+            return None
+        return f"Subhi lost its connection to the call. {why}"
+
     async def stay():
         """Returns why the call is over."""
         nonlocal arrived, typing
-        button, let_in = await join(call, url, lambda: show(status="waiting_for_admission"))
+        let_in = await go_in()
         arrived = time.monotonic()
         show(status="in_call")
         typing = [asyncio.create_task(typed())] if asked else []
@@ -421,20 +591,28 @@ async def attend(url, open_repo, on_status=None, stop=None, changes=None, budget
             await asyncio.sleep(1)
             if call.page.is_closed():
                 return "Subhi's browser was closed."
+            if call.crashed or tick % 5 == 4:
+                now = await call.whereabouts()
+                over = await go_back() if now == "lost" else None if now == "in" else now
+                if over:
+                    return over
             if tick % 20 == 19 and call.seconds_loud < 1:
-                log(f"only silence so far ({call.seconds:.0f} s received)", await call.page.evaluate("window.__subhi.report()"))
-            if tick % 5 == 4 and not await button.count():
-                return "The call ended."
-            for needed in call.reader, reading, *typing:
+                with suppress(Error):
+                    log(f"only silence so far ({call.seconds:.0f} s received)",
+                        await call.page.evaluate("window.__subhi.report()"))
+            await own_up()
+            for needed in reading, *typing:
                 if needed.done():
                     needed.result()
-                    raise CallError("crashed", "Subhi stopped hearing the call, so it left.")
+            if call.reader.done():
+                log(f"  (no more transcribers: {call.reader.exception() or f'{EARS} have died'})")
+                await goodbye("Sorry, I can't hear the call any more, so I have to leave. Bye!")
+                raise CallError("crashed", "Subhi stopped hearing the call, so it left.")
             if budget is not None and subhi.spent >= budget:
                 if subhi.task:
                     await asyncio.wait([subhi.task], timeout=15)
                 show(error={"code": "budget_reached", "message": "Subhi left because this month's budget is used up."})
-                await call.tell("I've used up this month's budget, so I have to leave now. Bye!")
-                await asyncio.sleep(call.talking_for() + 0.5)
+                await goodbye("I've used up this month's budget, so I have to leave now. Bye!")
                 return "This month's budget was used up."
             limit = MAX_SILENCE if call.seconds_loud > before else FIRST_WAIT
             if call.quiet_for() > limit * 60:

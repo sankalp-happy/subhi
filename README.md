@@ -114,7 +114,7 @@ Meet page ──► hook.js ──► ears.swift ──► brain.py ──► Op
 4. **Quick search.** When the repo is opened, `lookup.py` cuts it into functions and sections and indexes their words. With each question it ranks them (BM25, under a millisecond on a small repo) and hands the best few to the model, so that many answers need no Lookup.
 5. **Controller.** Plain code, not a second model, decides what the model sees: the rules, the opening of the repo's README, a list of its main files, the last 10 lines of the call, every question already answered on this call, what the quick search found, and the question. The model answers, asks for a Lookup, or replies `-` to stay silent.
 6. **Lookup.** If that doesn't settle it, or someone says "check" or "verify". Subhi says "Let me check the code", and `lookup.py` searches the repo or reads a function or file. At most three Lookups and 8 seconds, then it says it couldn't confirm.
-7. **Voice.** Each sentence is voiced as soon as it is complete. "Okay, so" plays first, to cover the wait.
+7. **Voice.** Each sentence is voiced as soon as it is complete. "Okay, so" plays first, to cover the wait. Code is read the way a person would say it (`TW_TIMEOUT` as "TW timeout", `sandbox.py` as "sandbox dot pie"), while the page shows it as written.
 
 | File | Job |
 |---|---|
@@ -176,6 +176,7 @@ With each question, the README's opening, the file list, what the quick search f
 | "Let me check", then the answer | 1.2 to 1.7 s, then 2.8 to 2.9 s after the question | `test_call.py`, one run |
 | Reading a repo | under 0.3 s for a small one, about 3 s for 3,600 files; a small download adds 2 to 3 s | `test_lookup.py`, `test_repos.py` |
 | Project words heard right, such as PyCG or toolz | 46 of 55, against 18 without the list of words | `test_ears.py`, synthetic voices at call quality |
+| Sentences full of code, understood when read aloud | 28 of 32, against 18 before it was put into words | the transcriber, on Subhi's own voice |
 | Name caught | 28 of 40, with 1 false alarm ("So be it"). On an earlier, easier set: 30 of 30 and 0 of 60 | the same. Most misses are one American voice |
 | Cost | $0.0003 to $0.0018 a question | OpenRouter's own figures |
 
@@ -194,15 +195,15 @@ Read these with care:
 .venv/bin/python test_repos.py           # links and downloads
 .venv/bin/python test_server.py          # the requests
 .venv/bin/python test_cli.py             # the commands, and what they say when something is wrong
-.venv/bin/python test_voice.py           # how code is read aloud, words only
+.venv/bin/python test_voice.py           # how code is read aloud; add "voice" to have it transcribed
 .venv/bin/python test_ears.py            # how well it hears; two minutes or so
 .venv/bin/python test_exam.py key        # is the answer key still true of the project?
-.venv/bin/python test_call.py joining    # what can go wrong with a call; opens browser windows
+.venv/bin/python test_call.py joining    # what can go wrong with a call; four minutes, opens browser windows
 # one or two cents in all
 .venv/bin/python test_brain.py
 .venv/bin/python test_exam.py both
 SWITCHBOARD=/path/to/switchboard .venv/bin/python test_exam.py switchboard    # or: unseen
-.venv/bin/python test_call.py            # one request, three spoken questions, "Subhi, leave"
+.venv/bin/python test_call.py            # one request, three spoken questions, a typed one, "Subhi, leave"
 ```
 
 The TraceWeave tests expect [traceweave-harness](https://github.com/sankalp-happy/traceweave-harness) in `~/projects/`.
@@ -214,7 +215,9 @@ The TraceWeave tests expect [traceweave-harness](https://github.com/sankalp-happ
 - It believes a README that is wrong or unclear unless it has a reason to look further.
 - Hiding keys and passwords works by pattern. An unusual one can get through, so don't rely on it.
 - English only, and no speaker names.
-- Meet can change how it plays sound, or refuse Subhi. It joins openly as an AI and does nothing to get around Meet's bot screening. Telling "signed out" and "refused" apart rests on guesses about Meet's page.
+- If its page crashes or Meet loses the connection, Subhi goes back into the same call, at most twice, and may have to be let in again. It misses what was said meanwhile and drops the answer it was giving. It does not go back after being removed, or after the call has ended.
+- If the transcriber fails more than three times in a call, Subhi says it can't hear and leaves.
+- Meet can change how it plays sound, or refuse Subhi. It joins openly as an AI and does nothing to get around Meet's bot screening. Telling signed out, refused, removed and disconnected apart rests on guesses about Meet's page, tested only on a simulated one. When joining fails, the message quotes what Meet showed.
 
 ## Why it is built this way
 

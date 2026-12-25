@@ -2,8 +2,9 @@
 aloud and one by typing, and then told to leave. Checks its answers are right and heard. Opens a browser window, takes under two minutes and costs
 about $0.002.
 
-  python test_call.py joining     instead: every way of joining and leaving, and changing repo. Free, about a minute"""
+  python test_call.py joining     instead: every way of joining and leaving, changing repo, and things breaking. Free, about four minutes"""
 import asyncio, json, queue, re, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.request
+from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -48,18 +49,32 @@ async function start() {
   await meet.setRemoteDescription(await described(caller, await caller.createAnswer()));
   for (;;) { // the other person speaks when the test says so
     const src = ac.createBufferSource();
-    src.buffer = await ac.decodeAudioData(await (await fetch('/next.wav')).arrayBuffer());
+    src.buffer = await ac.decodeAudioData(await (await fetch('/next.wav', {cache: 'no-store'})).arrayBuffer());
     src.connect(far); src.start();
   }
 }
 // ---- the way in, as Meet shows it
 const add = (tag, text, onclick) => document.body.appendChild(Object.assign(document.createElement(tag), {textContent: text, onclick}));
-const enter = () => { const b = add('button', 'Leave call', () => { fetch('/left'); b.remove(); }); start(); };
+const enter = () => { const b = add('button', 'Leave call', () => { fetch('/left'); b.remove(); }); b.id = 'leave'; start(); };
+const cover = (text, button) => { // a pop-up over the whole page
+  const over = add('div', text);
+  over.setAttribute('role', 'dialog');
+  over.style = 'position: fixed; inset: 0; background: white';
+  over.append(Object.assign(document.createElement('button'), {textContent: button, onclick: () => over.remove()}));
+};
+const out = (text, rejoin) => { // no longer in the call
+  document.getElementById('leave').remove();
+  const why = add('h1', text), b = rejoin && add('button', 'Rejoin', () => {
+    fetch('/rejoin'); why.remove(); b.remove(); add('button', 'Join now', (e) => { e.target.remove(); enter(); }); });
+};
 ({
   ask() { const b = add('button', 'Ask to join', () => { b.remove(); setTimeout(enter, 1500); }); },
   now() { const b = add('button', 'Join now', () => { b.remove(); enter(); }); },
   guest() { add('input').placeholder = 'Your name'; add('button', 'Ask to join').disabled = true; },
-  denied() { const b = add('button', 'Ask to join', () => { b.remove(); add('div', 'Someone in the call denied your request to join'); }); },
+  denied() { const b = add('button', 'Ask to join', () => { b.remove(); add('h1', 'Someone in the call denied your request to join'); }); },
+  cannot() { add('h1', "You can't join this video call"); add('button', 'Return to home screen'); },
+  notice() { this.now(); cover('Your camera is off', 'Got it'); },
+  terms() { this.now(); cover('New terms for someone@example.com', 'I agree'); },
   landing() { add('a', 'Sign in').href = '/elsewhere'; },
   nothing() {},
 })[WAY]();
@@ -68,13 +83,15 @@ const enter = () => { const b = add('button', 'Leave call', () => { fetch('/left
 
 class Web(BaseHTTPRequestHandler):
     """Meet's page, and what the other person on the call says next."""
-    way, clips, left = "ask", queue.Queue(), []
+    way, clips, left, rejoined = "ask", queue.Queue(), [], []
 
     def do_GET(self):
         sound = self.path == "/next.wav"
         body = Web.clips.get() if sound else PAGE.replace(b"WAY", f"'{Web.way}'".encode())
         if self.path == "/left":
             Web.left.append(time.monotonic())
+        if self.path == "/rejoin":
+            Web.rejoined.append(time.monotonic())
         self.send_response(200)
         self.send_header("Content-Type", "audio/wav" if sound else "text/html")
         self.end_headers()
@@ -150,7 +167,7 @@ async def whole():
         "path": "~/projects/traceweave-harness", "adapter": "traceweave", "name": "TraceWeave"}}))
 
     service = asyncio.create_task(server.serve(PORT))
-    await until(lambda: server.Web.loop or service.done(), 90, "the service")
+    await until(lambda: server.Web.subhi and server.Web.subhi.ready or service.done(), 90, "the service to have its voice")
     assert not service.done(), service.result()
     c.SHOW_WORDS = True
     t0 = time.monotonic()
@@ -176,14 +193,14 @@ async def whole():
 
     answers, end = " ".join(said), seen[-1][1]
     assert "every call" in answers, f"no answer to the first question: {answers!r}"
-    assert "78%" in answers, f"the wrong claim was not corrected: {answers!r}"
+    assert re.search(r"78%|0\.78", answers), f"the wrong claim was not corrected: {answers!r}"
     assert "Let me check the code." in said, f"no Lookup for the third question: {answers!r}"
     assert "8765" in answers, f"the typed question was not answered: {answers!r}"
     assert {line["who"] for line in lines} == {"heard", "asked", "subhi", "looked"}, lines
     assert not (await asyncio.to_thread(ask, "GET", "/call/lines"))[1]["lines"], "what was said outlived the call"
     assert re.search(r"600|10 minutes|ten minutes", answers), f"the Lookup did not give the time limit: {answers!r}"
     heard = " ".join(got).lower()
-    assert "every call" in heard and "78%" in heard and "let me check" in heard, f"the caller did not hear Subhi's answers: {heard!r}"
+    assert "every call" in heard and re.search(r"78%|0\.78", heard) and "let me check" in heard, f"the caller did not hear Subhi's answers: {heard!r}"
     assert [s["status"] for _, s in seen] == ["joining", "waiting_for_admission", "in_call", "ended"], seen
     assert "asked Subhi to leave" in end["ended"] and end["questions"] >= 4 and end["cost"] > 0 and "error" not in end, end
     assert Web.left and not (c.PROFILE / "SingletonLock").is_symlink(), "it did not leave by the button, or left a browser open"
@@ -195,9 +212,12 @@ async def whole():
 # ---------------------------------------------------------------- joining and leaving, with stand-ins for voice and repos
 
 async def joining():
-    said, closed, seen = [], [], []
+    said, closed, seen, voiced, lines = [], [], [], [], []
 
     async def silence(text):
+        if "unspeakable" in text:
+            raise RuntimeError("no voice for that")
+        voiced.append(text)
         return bytes(4800), 24000
 
     async def say(self, text):
@@ -212,29 +232,44 @@ async def joining():
             time.sleep(wait)
             if wrong:
                 raise repos.RepoError(wrong)
-            return SimpleNamespace(name=name, commit="abc", checking={}, brief=lambda: "")
+            return SimpleNamespace(name=name, commit="abc", checking={}, brief=lambda: "", jargon=lambda most: [name])
         return open_repo
 
     def begin(way, open_repo, **more):
         Web.way, Web.clips = way, queue.Queue()  # the last call's page may still be waiting on the old one
-        for old in said, closed, seen, Web.left:
+        for old in said, closed, seen, voiced, lines, Web.left, Web.rejoined:
             old.clear()
         stop, changes = asyncio.Event(), asyncio.Queue()
-        return stop, changes, asyncio.create_task(c.attend("https://meet.google.com/abc-defg-hij", open_repo, seen.append, stop, changes, **more))
+        return stop, changes, asyncio.create_task(c.attend("https://meet.google.com/abc-defg-hij", open_repo, seen.append, stop, changes,
+                                                           on_line=lambda who, text: lines.append((who, text)), **more))
 
     def statuses():
         return list(dict.fromkeys(s["status"] for s in seen))
 
-    async def refused(way, code):
+    async def in_call(**more):
+        """A new call that Subhi has just been let into, and its page."""
+        stop, _, task = begin("ask", repo("A"), **more)
+        await until(lambda: any(s.startswith("Hi, I'm Subhi") for s in said), 15, "the greeting")
+        return stop, task, pages[-1]
+
+    def heard():
+        return " ".join(text for who, text in lines if who == "heard").lower()
+
+    async def says(text, *expected):
+        """The other person speaks, and it is heard."""
+        Web.clips.put(caller(text))
+        await until(lambda: all(word in heard() for word in expected), 15, f"{expected} to be heard, not {heard()!r}")
+
+    async def refused(way, code, shown=""):
         task = begin(way, repo("A"))[2]
         try:
             raise AssertionError(await task)
         except c.CallError as e:
-            assert e.code == code, (way, e.code, e.message)
+            assert e.code == code and shown in e.message and "@" not in e.message, (way, e.code, e.message)
         assert closed == ["A"] and statuses()[-1] == "ended", (closed, statuses())
 
     really_say, c.Call.say = c.Call.say, say
-    voice.speech, brain.warm, c.JOIN_WAIT = silence, nothing, 3
+    voice.speech, brain.warm, c.JOIN_WAIT, c.BREATH = silence, nothing, 3, 1
     repos.close_repo = lambda r: closed.append(r.name)
 
     # let in while the repo is still being read; then another repo, one that fails, and out again
@@ -284,9 +319,124 @@ async def joining():
     await until(lambda: closed == ["A"], 10, "the download to be closed")
     print("ok  sent away early", flush=True)
 
-    for way, code in (("denied", "not_admitted"), ("guest", "signed_out"), ("landing", "signed_out"), ("nothing", "no_join_button")):
-        await refused(way, code)
+    for way, code, shown in (
+            ("denied", "not_admitted", "turned down. Meet showed: Someone in the call denied"), ("guest", "signed_out", ""),
+            ("landing", "signed_out", ""), ("nothing", "no_join_button", "a way to join"),
+            ("cannot", "not_admitted", "Meet showed: You can't join this video call / Return to home screen"),
+            ("terms", "no_join_button", "I agree")):  # Subhi agrees to nothing by itself
+        await refused(way, code, shown)
         print(f"ok  {way}: {code}", flush=True)
+
+    # a pop-up over the join button that only wants to be seen
+    stop, _, task = begin("notice", repo("A"))
+    await until(lambda: "in_call" in statuses(), 15, "the call")
+    stop.set()
+    await task
+    print("ok  pop-up put away", flush=True)
+
+    # one sentence that can't be voiced, a repo and a model that raise: each time the call goes on
+    really_ask, asked = brain.ask, asyncio.Queue()
+
+    async def model(http, messages, usage, tools):
+        question = messages[1]["content"].rpartition("\n")[2]
+        if "model" in question:
+            raise ValueError("not what a model should send")
+        yield {"content": "The first part is fine. The second is unspeakable. The third is fine again."}
+        yield None
+
+    def related(question, before):
+        if "repo" in question:
+            raise RuntimeError("a mistake in reading the repo")
+        return ""
+
+    brain.ask = model
+    odd = SimpleNamespace(name="A", commit="abc", checking={}, brief=lambda: "", jargon=lambda most: [], tools=[], related=related)
+    stop, _, task = begin("ask", lambda: odd, asked=asked)
+    await until(lambda: any(s.startswith("Hi, I'm Subhi") for s in said), 15, "the greeting")
+    for n, wrong in enumerate(("what is in the repo?", "what does the model say?"), 1):
+        asked.put_nowait(wrong)
+        await until(lambda: voiced.count(brain.SORRY) > n, 10, f"an apology after {wrong!r}")  # once to have it ready
+    asked.put_nowait("what is it?")
+    await until(lambda: "The third is fine again." in voiced, 10, "the sentence after the one that failed")
+    assert "The second is unspeakable." in said and "The second is unspeakable." not in voiced and not task.done(), (said, voiced)
+    stop.set()
+    assert (await task)["questions"] == 1
+    brain.ask = really_ask
+    print("ok  a sentence, the repo and the model fail: the call goes on", flush=True)
+
+    # the transcriber is killed in the middle of a sentence; then again and again
+    stop, task, call = await in_call()
+    Web.clips.put(caller("Good morning everyone, today we will talk about the garden and then about the kitchen"))
+    await asyncio.sleep(2.5)
+    call.ears.kill()
+    killed = time.monotonic()
+    await until(lambda: "kitchen" in heard(), 15, f"the sentence, not {heard()!r}")
+    assert "morning" in heard() and "garden" in heard(), heard()
+    print(f"ok  transcriber killed: the whole sentence was heard {time.monotonic() - killed:.1f} s later", flush=True)
+    for n in range(c.EARS - 1):
+        old = call.ears
+        old.kill()
+        await until(lambda: call.ears is not old or call.reader.done(), 5, "the next transcriber")
+    try:
+        raise AssertionError(await task)
+    except c.CallError as e:
+        assert "stopped hearing" in e.message and "can't hear the call" in said[-1] and Web.left, (e.message, said)
+    print("ok  transcriber killed too often: says so, and leaves by the button", flush=True)
+
+    # the page crashes: back into the same call, and hearing it. The third time is too much
+    stop, task, call = await in_call()
+    for n in range(c.BACK + 1):
+        Web.clips = queue.Queue()  # the crashed page may still be waiting on the old one
+        crashed = time.monotonic()
+        with suppress(c.Error):
+            await call.page.goto("chrome://crash")
+        if n < c.BACK:
+            await until(lambda: sum("dropped out" in s for s in said) > n, 20, "Subhi to be back")
+            print(f"    back in {time.monotonic() - crashed:.1f} s", flush=True)
+            await says(("Good morning", "Nice garden")[n], ("morning", "garden")[n])
+    end = (await task)["ended"]
+    assert "lost its connection" in end and "gone back in 2 times" in end, end
+    print(f"ok  page crashed: back twice, then {end!r}", flush=True)
+
+    # Meet loses the connection and offers a way back
+    stop, task, call = await in_call()
+    Web.clips = queue.Queue()
+    await call.page.evaluate("out('You lost your network connection', true)")
+    await until(lambda: any("dropped out" in s for s in said), 25, "Subhi to be back")
+    await says("Good morning", "morning")
+    assert len(Web.rejoined) == 1 and seen[-1]["status"] == "in_call", (Web.rejoined, seen[-1])
+    stop.set()
+    assert "told to leave" in (await task)["ended"]
+    print("ok  connection lost: back by the Rejoin button, and hearing", flush=True)
+
+    # turned down on the way back: it doesn't ask again. No internet: it tries twice
+    for way, offline, tries, why in ("denied", False, 1, "turned down"), ("now", True, c.BACK, "Check the Mac's internet connection."):
+        _, task, call = await in_call()
+        Web.way, silent = way, len(said)
+        await call.ctx.set_offline(offline)
+        really_join, joins = c.join, []
+
+        async def count(*a):
+            joins.append(a)
+            return await really_join(*a)
+
+        c.join = count
+        with suppress(c.Error):
+            await call.page.goto("chrome://crash")
+        end = (await asyncio.wait_for(task, 40))["ended"]
+        c.join = really_join
+        assert end.startswith("Subhi lost its connection") and why in end and len(joins) == tries and len(said) == silent, (end, len(joins), said)
+        print(f"ok  page crashed, then {way}{', offline' * offline}: {end}", flush=True)
+
+    # and the times when Subhi must not go back, whatever is offered
+    for text, rejoin, why in (("You lost your network connection", False, "offered no way back"),
+                              ("You've been removed from the meeting", True, "removed from the call"),
+                              ("The meeting has ended", True, "The call ended"), ("You left the meeting", True, "The call ended")):
+        _, task, call = await in_call()
+        await call.page.evaluate("([text, rejoin]) => out(text, rejoin)", [text, rejoin])
+        end = (await asyncio.wait_for(task, 30))["ended"]
+        assert why in end and not Web.rejoined and not any("dropped out" in s for s in said), (text, end)
+        print(f"ok  {text!r}: {end}", flush=True)
 
     stop, changes, task = begin("ask", repo("A"), budget=0)
     assert "budget" in (await task)["ended"] and seen[-1]["error"]["code"] == "budget_reached" and "budget" in said[-1], said
@@ -303,7 +453,7 @@ c.Call.ARGS = c.Call.ARGS + ["--allow-loopback-in-peer-connection"]
 srv = ThreadingHTTPServer(("localhost", 0), Web)
 srv.daemon_threads = True
 threading.Thread(target=srv.serve_forever, daemon=True).start()
-c.PROFILE, c.SHOT, c.MEET = DATA / "profile", DATA / "shot.png", f"http://localhost:{srv.server_port}"  # never the real profile, nor the real Meet
+c.PROFILE, c.MEET = DATA / "profile", f"http://localhost:{srv.server_port}"  # never the real profile, nor the real Meet
 try:
     if sys.argv[1:] == ["joining"]:
         asyncio.run(joining())

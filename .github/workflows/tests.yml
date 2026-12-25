@@ -20,3 +20,5 @@ jobs:
       - run: python test_lookup.py
       - run: python test_repos.py
       - run: python test_server.py
+      - run: python test_cli.py
+      - run: python test_voice.py
