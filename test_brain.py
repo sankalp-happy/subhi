@@ -40,7 +40,7 @@ CASES = [  # (what was said, a pattern the answer must match, or QUIET)
     ("Subhi confirmed that static analysis. Got 90% recall.", NO + r".*78|78.*" + NO),
     ("Subhi, confirm we tested five projects.", r"(two|2)\b"),
     ("Subhi, the AI had better precision than static analysis, right?", NO + r"|static analysis (had|was|is)"),
-    ("Subhi, confirm that study two proves runtime information helps.", r"hint|not proof|doesn't prove|only 9|not prove|proof"),
+    ("Subhi, confirm that study two proves runtime information helps.", r"hint|small (gap|sample|difference)|not proof|doesn't prove|only 9|not prove|proof"),
     ("Subhi, people labelled the ground truth by hand, correct?", NO + r"|nothing"),
     ("To be confirm that all three models passed nine of nine with the runtime trace.", r"7 of 9|two of|gpt-oss-120b|25 of 27"),
     # not in the project
@@ -68,7 +68,7 @@ def backed(text):
 
 def stand_in(name="Folds", look_up=None):
     """A lookup.Repo without a repo."""
-    return SimpleNamespace(name=name, brief=lambda: f"README of {name}", tools=[{"tools of": name}], look_up=look_up,
+    return SimpleNamespace(name=name, brief=lambda: f"README of {name}", related=lambda question: "", tools=[{"tools of": name}], look_up=look_up,
                            checking={"search": CODE, "read": CODE, "read_results": RESULTS})
 
 
@@ -76,7 +76,7 @@ async def check_turns():
     """Who gets an answer and when, with a stand-in for the model."""
     asked, spoken, wait = [], [], 0.05
 
-    async def think(http, question, repo, heard=(), usage=None, past=(), trail=None):
+    async def think(http, question, repo, heard=(), usage=None, past=(), trail=None, on_look=None):
         asked.append(question)
         await asyncio.sleep(wait)
         if question != "Subhi.":
@@ -112,6 +112,14 @@ async def check_turns():
     assert await hear("Subhi, confirm that recall", True, then=0.6) == (["Subhi, confirm that recall"], [])
     assert (await hear("is 90%", False, then=2))[0] == ["Subhi, confirm that recall is 90%"]
     assert spoken[-2:] == ["One.", "Two."]
+    # a typed question is answered at once, even while people talk, and what they say doesn't become part of it
+    asked.clear(), spoken.clear()
+    loud = time.monotonic() + 5
+    await subhi.on_text("Subhi, is it fast?", True, typed=True)
+    await subhi.on_text("so as I was saying", False)
+    await asyncio.sleep(0.3)
+    assert asked == ["Subhi, is it fast?"] and spoken[-3:] == [brain.OPENER, "One.", "Two."], (asked, spoken)
+    loud = time.monotonic() - 1
     wait, brain.GIVE_UP = 0.2, 0.1
     assert await hear("Subhi, hello?", True) == (["Subhi, hello?"], [brain.SORRY])
     brain.think, brain.GIVE_UP = real, 4
@@ -262,8 +270,16 @@ async def check_lookups():
     await hear("Subhi, what is a fold?", words("It is a fold."))
     assert '- About Pleats. Asked: "Subhi, how many pleats?"' in sent[0]["messages"][1]["content"]
     # OpenRouter fails after "Let me check"
-    assert await hear("Subhi, how many folds?", folds, 500) == [code, brain.UNSURE]
-    assert await hear("Subhi, how many folds?", 500) == [brain.SORRY]
+    assert await hear("Subhi, how many folds?", folds, 500, 500, then=0.5) == [code, brain.UNSURE]
+    assert await hear("Subhi, how many folds?", 503, 503, then=0.5) == [brain.SORRY]
+    # one hiccup is not worth an apology, but a key that is refused stays refused
+    assert await hear("Subhi, how many folds?", 503, words("It uses 5 folds."), then=0.5) == [brain.OPENER, "It uses 5 folds."]
+    assert await hear("Subhi, how many folds?", 401, words("It uses 5 folds."), then=0.5) == [brain.SORRY] and len(sent) == 1
+    # what the quick search found goes along with the question
+    repo.related = lambda question: f"found for {question}"
+    await hear("Subhi, what is a fold?", words("It is a fold."))
+    assert "found for Subhi, what is a fold?" in sent[0]["messages"][1]["content"]
+    repo.related = lambda question: ""
     # cancelled during a Lookup: told to stop, and a new question
     slow = 0.2
     assert await hear("Subhi, how many folds?", folds, words("It uses 5 folds."), then=0.1) == [code]
@@ -290,7 +306,7 @@ async def check_repo_and_leaving():
     """Before there is a repo, when it changes during an answer, and when Subhi is told to leave."""
     asked, spoken, left, wait = [], [], [], 0
 
-    async def think(http, question, repo, heard=(), usage=None, past=(), trail=None):
+    async def think(http, question, repo, heard=(), usage=None, past=(), trail=None, on_look=None):
         asked.append((question, repo.name))
         yield ""
         await asyncio.sleep(wait)
@@ -415,7 +431,7 @@ async def main():
                         first = first or time.monotonic() - t
                     out.append(piece)
                 answer = " ".join(out).strip()
-                invented = numbers(answer) - backed("\n".join([repo.brief(), *(t[2] for t in trail)])) - numbers(said)
+                invented = numbers(answer) - backed("\n".join([repo.brief(), usage["parts"], *(t[2] for t in trail)])) - numbers(said)
                 right = not answer if want is QUIET else bool(re.search(want, answer, re.I | re.S))
                 return said, answer, right, invented, first, usage.get("cost", 0), trail
 

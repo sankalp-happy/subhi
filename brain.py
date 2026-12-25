@@ -1,15 +1,29 @@
 """What Subhi says: decides whether it was asked something and what the model sees, runs the Lookups the model asks for,
 and streams a short answer from OpenRouter."""
-import asyncio, json, re, time
+import asyncio, json, re, sys, time
 from collections import deque
 from contextlib import aclosing
 from pathlib import Path
 
 import httpx
 
-HERE = Path(__file__).parent
-MODEL = "deepseek/deepseek-v4.1-flash-1214"
-URL = "https://openrouter.ai/api/v1/chat/completions"
+HERE = Path(__file__).resolve().parent
+
+
+def setting(name, usual=None):
+    """A line of .env, or what is usual."""
+    env = HERE / ".env"
+    for line in env.read_text().splitlines() if env.exists() else []:
+        k, _, value = line.partition("=")
+        if k.strip() == name and value.strip().strip("\"'"):
+            return value.strip().strip("\"'")
+    return usual
+
+
+OPENROUTER = "https://openrouter.ai/api/v1"
+# Anything that speaks the same language as OpenAI's API will do, such as Ollama on this Mac: http://localhost:11434/v1
+SERVER = setting("SUBHI_MODEL_URL", OPENROUTER).rstrip("/")
+MODEL = setting("SUBHI_MODEL", "deepseek/deepseek-v4.1-flash-1214")
 # Only providers that do not collect what we send, none above this price per million tokens. Friendli was the fastest
 # in tests (0.58 s to the first word, against 0.83 s when OpenRouter picks); the others are the fallback.
 PROVIDER = {"data_collection": "deny", "order": ["friendli"], "sort": "latency", "max_price": {"prompt": 0.25, "completion": 1}}
@@ -76,8 +90,9 @@ What to say:
 - The transcript comes from speech recognition, so expect mistakes. Your name may appear as "Subi", "So be", "To be" or similar. Names of projects, tools, files and functions are often misheard: the README and the file list help you recognise which one was meant. Use the right spelling in a lookup.
 
 Looking things up in the project:
-- If the README opening below fully answers what was asked, answer straight from it, without a lookup. Being quick matters.
-- If it doesn't, or only says where the answer is, look it up. Also look it up if the speaker asks you to check, verify or look in the code. Write nothing before the lookup.
+- With each question come the parts of the project that share words with it. They were found by a quick search, so some have nothing to do with it.
+- If the README opening or those parts fully answer what was asked, answer straight from them, without a lookup. Being quick matters.
+- If they don't, or only say where the answer is, look it up. Also look it up if the speaker asks you to check, verify or look in the code. Write nothing before the lookup.
 - You get three lookups. If you can tell from the README or the file list where the answer is, read that first. Search only if you can't tell, then read the most likely place. Read the names, comments and defaults carefully before you answer, and if they don't answer it, look somewhere else while you have a lookup left.
 - If the lookups don't settle it, say "I couldn't find that in the project."
 - Only for something that is clearly not about the project or this call, like the weather: say you can only help with the project.
@@ -97,11 +112,10 @@ def tidy(text):
 
 
 def key():
-    for line in (HERE / ".env").read_text().splitlines():
-        name, _, value = line.partition("=")
-        if name.strip() == "OPENROUTER_KEY":
-            return value.strip().strip("\"'")
-    raise SystemExit("Put OPENROUTER_KEY=... in meet-agent/.env")
+    """OpenRouter's key goes to OpenRouter only. Another server gets SUBHI_MODEL_KEY, if it needs one."""
+    if SERVER != OPENROUTER:
+        return setting("SUBHI_MODEL_KEY", "none")
+    return setting("OPENROUTER_KEY") or sys.exit(f"Put OPENROUTER_KEY=... in {HERE / '.env'}")
 
 
 def client():
@@ -112,7 +126,7 @@ def client():
 async def warm(http):
     """Keep the connection open: setting up a new one costs a question about 0.3 s."""
     try:
-        await http.get("https://openrouter.ai/api/v1/key")
+        await http.get(f"{SERVER}/{'key' if SERVER == OPENROUTER else 'models'}")
     except httpx.HTTPError:
         pass  # a real question will report it
 
@@ -130,15 +144,29 @@ async def ask(http, messages, usage, tools):
     """Stream one reply from the model, bit by bit, then None. usage["cost"] adds up over the replies."""
     body = {"model": MODEL, "stream": True, "temperature": 0, "max_tokens": 200, "reasoning": {"enabled": False},
             "provider": PROVIDER, "messages": messages, "tools": tools}
-    async with http.stream("POST", URL, json=body) as r:
-        if r.status_code != 200:
-            raise httpx.HTTPError(f"OpenRouter {r.status_code}: {(await r.aread())[:300]!r}")
+    if SERVER != OPENROUTER:
+        del body["provider"], body["reasoning"]
+        body |= {"reasoning_effort": "none", "stream_options": {"include_usage": True}}
+    for again in True, False:  # a busy server, or a connection that has gone stale, usually works the second time
+        try:
+            r = await http.send(http.build_request("POST", f"{SERVER}/chat/completions", json=body), stream=True)
+        except httpx.TransportError:
+            if again:
+                continue
+            raise
+        if r.status_code == 200:
+            break
+        wrong = f"The model's server said {r.status_code}: {(await r.aread())[:300]!r}"
+        if not again or r.status_code < 429:
+            raise httpx.HTTPError(wrong)
+        await asyncio.sleep(0.3)
+    async with aclosing(r):
         async for line in r.aiter_lines():
             if not line.startswith("data: {"):
                 continue
             d = json.loads(line[6:])
             if "error" in d:
-                raise httpx.HTTPError(f"OpenRouter: {d['error']}")
+                raise httpx.HTTPError(f"The model's server said: {d['error']}")
             if d.get("usage"):
                 usage.update(d["usage"], provider=d.get("provider"),
                              cost=usage.get("cost", 0) + (d["usage"].get("cost") or 0))
@@ -147,15 +175,18 @@ async def ask(http, messages, usage, tools):
     yield None
 
 
-async def think(http, question, repo, heard=(), usage=None, past=(), trail=None):
+async def think(http, question, repo, heard=(), usage=None, past=(), trail=None, on_look=print):
     """Stream the answer in speakable pieces, after an empty one as soon as it is clear there will be an answer.
     If it needs a Lookup, a sentence from repo.checking comes first. Nothing is yielded if Subhi should stay silent.
-    past: lines about earlier answers. trail: a list that gets (name, args, result) for each Lookup."""
+    past: lines about earlier answers. trail: a list that gets (name, args, result) for each Lookup.
+    on_look: told about each Lookup, in words, as it is made."""
     usage, trail = {} if usage is None else usage, [] if trail is None else trail
     # What never changes comes first, then what only grows, so that the provider can reuse its work.
+    parts = usage["parts"] = await asyncio.to_thread(repo.related, question)
     messages = [{"role": "system", "content": f"{RULES}# The project: {repo.name}\n\n{await asyncio.to_thread(repo.brief)}"},
                 {"role": "user", "content": "Questions you already answered on this call:\n" + ("\n".join(past) or "(none yet)")
                  + "\n\nThe last lines of the call:\n" + ("\n".join(heard) or "(nothing yet)")
+                 + f"\n\nParts of the project that share words with the question:\n{parts or '(none)'}"
                  + f"\n\nJust said, with your name in it:\n{question}"}]
     left, forced, told, checked, begun = LOOKUPS, False, False, False, False
     while True:
@@ -205,9 +236,8 @@ async def think(http, question, repo, heard=(), usage=None, past=(), trail=None)
                     result = "Not run: the arguments were not a JSON object."
                     left -= 1
                 else:
-                    t = time.monotonic()
+                    on_look(f"looked up {brief(call['name'], args)}")
                     result = await asyncio.to_thread(repo.look_up, call["name"], args)
-                    print(f"  (looked up {brief(call['name'], args)}, {time.monotonic() - t:.2f} s)", flush=True)
                     trail.append((call["name"], args, result))
                     checked = True
                     left -= 1
@@ -236,16 +266,16 @@ class Subhi:
     quiet_for() says how long nobody has spoken. repo may change at any time, and is None while it is being read.
     leave() is awaited once "Subhi, leave" has been answered with a goodbye."""
 
-    def __init__(self, http, speak, hush, quiet_for, log=print, repo=None, leave=None):
+    def __init__(self, http, speak, hush, quiet_for, log=print, repo=None, leave=None, on_look=print):
         self.http, self.speak, self.hush, self.quiet_for, self.log = http, speak, hush, quiet_for, log
-        self.repo, self.leave = repo, leave
+        self.repo, self.leave, self.on_look = repo, leave, on_look
         self.unready = READING  # the answer to anything while there is no repo. Change it if the repo can't be read
         self.heard, self.past = deque(maxlen=10), []  # this call only, never written to disk
         self.question, self.asked, self.task = "", 0, None
         self.checking = False  # said "Let me check", and has not answered yet
         self.answered, self.spent = 0, 0  # questions, and dollars: a reply cut off midway doesn't report its cost
 
-    async def on_text(self, text, named):
+    async def on_text(self, text, named, typed=False):
         now = time.monotonic()
         text = tidy(text) if named else text
         before = list(self.heard)
@@ -259,9 +289,10 @@ class Subhi:
             self.question, self.asked = question, now  # a Mention, so far. A question still waiting for the repo stays
             return
         await self.drop()
-        self.question, self.asked = "" if stop else question, now
+        self.question, self.asked = "" if stop or typed else question, now  # nobody goes on aloud with a typed question
         if not stop:
-            self.task = asyncio.create_task(self._reply(question, before, now - self.quiet_for(), self.repo))
+            ended = now if typed else now - self.quiet_for()
+            self.task = asyncio.create_task(self._reply(question, before, ended, self.repo))
 
     def told_to_leave(self, text):
         words = " ".join(re.findall(r"[a-z]+", text.lower()))
@@ -282,7 +313,7 @@ class Subhi:
             else:
                 several = len({repo.name, *(name for name, _ in self.past)}) > 1
                 past = [f"- About {name}. {line}" if several else f"- {line}" for name, line in self.past]
-                pieces = think(self.http, question, repo, before, usage, past, trail)
+                pieces = think(self.http, question, repo, before, usage, past, trail, self.on_look)
             piece = await asyncio.wait_for(anext(pieces, None), GIVE_UP)
             while piece is not None:
                 # If anyone has spoken since, that is probably the rest of the question. Its transcript is on its way and

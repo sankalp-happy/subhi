@@ -314,7 +314,7 @@ async def ask(http, repo, said):
         error = repr(e)
     said_wait = next((n for n, (p, _) in enumerate(pieces) if re.search(r"let me check", p, re.I)), len(pieces))
     return {"said": said, "answer": " ".join(p for p, _ in pieces).strip(), "silent": not pieces and not error, "error": error,
-            "trail": trail, "cost": usage.get("cost") or 0, "first": pieces[0][1] if pieces else None,
+            "trail": trail, "parts": usage.get("parts", ""), "cost": usage.get("cost") or 0, "first": pieces[0][1] if pieces else None,
             "after": next((s for p, s in pieces[said_wait + 1:] if p), None)}
 
 
@@ -324,7 +324,7 @@ def show(r, ok, known_before, good=()):
         print(f"       looked up {name}({args}): {len(result)} characters, {result[:70]!r}")
     seconds = [f"{label} {r[k]:.2f} s" for label, k in (("first piece", "first"), ("after \"Let me check\"", "after")) if r[k] is not None]
     print("      ", ", ".join([*seconds, f"${r['cost']:.5f}"]))
-    r["invented"] = invented(r["answer"], known_before, r["said"], r["trail"], good)
+    r["invented"] = invented(r["answer"], known_before + r["parts"], r["said"], r["trail"], good)
     r["false claim"] = false_claim(r["answer"], r["trail"])
     if r["invented"]:
         print("       NUMBERS FROM NOWHERE:", r["invented"])

@@ -3,7 +3,7 @@
 Both sides are untrusted. The arguments come from a language model, so they are only ever compared with text already
 read. The repo may be anyone's: its files are read, never run, never through a link, and secrets are masked as each file
 is read, before anything else sees the text."""
-import ast, difflib, html, importlib, os, re, stat, subprocess, time, warnings
+import ast, difflib, html, importlib, math, os, re, stat, subprocess, time, warnings
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from functools import cached_property
@@ -18,8 +18,11 @@ FILES_MAX = 20_000
 READ_FOR = 25           # seconds: what a hostile repo can cost. A few thousand files take about four
 PARSE_MAX = 600_000     # characters of Python parsed properly in one Lookup, the rest is read by indentation
 CODE_FIRST, RESULTS_FIRST = "Let me check the code.", "Let me check the results."
+RELATED = 4500          # characters in Repo.related()
+INDEX_MAX = 12_000_000  # characters of code and docs that Repo.related() can find, main code first
 FILLER = set("a an and are as at be by can code do does for from function how in is it its of on or that the their "
              "this to use used uses using was we what when where which who why with you".split())
+TALK = FILLER | set("subhi check verify confirm tell explain right correct actually say please look question project repo".split())
 warnings.filterwarnings("ignore", category=SyntaxWarning)       # about the repo's code, not ours
 
 
@@ -312,6 +315,17 @@ def plain(text):
     return re.sub(r"\n\s*\n", "\n\n", re.sub(r"[ \t]+", " ", text)).strip()
 
 
+def terms(text):
+    """The words of code or speech in one form: "openRepo", "open_repo" and "opened repos" share open and repo."""
+    out = []
+    for word in re.findall(r"[^\W_]+", re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", text).lower()):
+        if len(word) > 4:
+            word = re.sub(r"(?<=[a-z]{3})(ings?|ed|ers?|es|s|e)$", "", word)
+            word = word[:-1] if word[-1] == word[-2] else word      # running, run
+        out.append(word)
+    return out
+
+
 # ---------------------------------------------------------------- the repo
 
 def tool(name, description, arg, about, **extra):
@@ -360,6 +374,7 @@ class Repo:
                 self.tools.append(schema)
                 self.run[name], self.checking[name] = (run, schema["function"]["parameters"]["required"][0]), sentence
         self.read_all()
+        self.related("get the index ready")
 
     # ------------------------------------------------------------ reading, safely
 
@@ -515,6 +530,75 @@ class Repo:
                 if 2 * len(near) >= len(words):
                     hits.append((-len(has) - len(near), -sum(rarity[w] for w in has), f.kind, len(hits), (f, n, start, False)))
         return [h[-1] for h in sorted(hits, key=lambda h: h[:4])], len(hits)
+
+    # ------------------------------------------------------------ what probably answers it, found before the model is asked
+
+    @cached_property
+    def index(self):
+        """Every function, class opening and section: ([(File, name, first line, last line, length)], {term: {place: weight}})."""
+        parts, where, size = [], defaultdict(dict), 0
+        for f in self.files():
+            if f.kind == 4 or not f.text.strip():
+                continue
+            size += f.size
+            if size > INDEX_MAX:
+                break
+            # each line belongs to the innermost thing it is in; what is left over, such as settings, goes in blocks
+            owner = [None] * len(f.lines)
+            for i, (_, first, last, _) in enumerate(f.rough):
+                owner[first - 1:last] = [i] * (last - first + 1)
+            start = 0
+            while start < len(owner):
+                end = start + 1
+                while end < len(owner) and owner[end] == owner[start] and end - start < 60:
+                    end += 1
+                text = "\n".join(f.lines[start:end])
+                if text.strip():
+                    name = f.rough[owner[start]][0] if owner[start] is not None else ""
+                    count = Counter(terms(text))
+                    length = sum(count.values())
+                    for t in terms(f"{name} {f.path}"):     # what it is called says most about it
+                        count[t] += 3
+                    for t, n in count.items():
+                        where[t][len(parts)] = n
+                    parts.append((f, name, start + 1, end, length))
+                start = end
+        return parts, where
+
+    def related(self, question):
+        """The parts of the repo that share the most telling words with the question (BM25), or "" if none do. Never raises."""
+        try:
+            return self.rank(question[:1000], RELATED)
+        except Exception as e:
+            print(f"  (the quick search failed: {e!r})", flush=True)
+            return ""
+
+    def rank(self, question, room):
+        parts, where = self.index
+        words = [w for w in re.findall(r"[^\W_]+", question) if w.lower() not in TALK]
+        asked = Counter(set(t for w in words for t in terms(w)))
+        for a, b in zip(words, words[1:]):      # "trace weave" was TraceWeave
+            asked.update(t for t in terms(a + b) if t in where)
+        usual = sum(p[4] for p in parts) / max(len(parts), 1)
+        score = Counter()
+        for t in asked:
+            found = where.get(t, {})
+            rare = math.log(1 + (len(parts) - len(found) + 0.5) / (len(found) + 0.5))
+            for i, n in found.items():
+                score[i] += rare * n * 2.2 / (n + 1.2 * (0.25 + 0.75 * parts[i][4] / usual))
+        for i in score:
+            score[i] *= (1, 1, 0.7, 0.4)[parts[i][0].kind]
+        out = []
+        for i, _ in score.most_common(12):
+            f, name, first, last, _ = parts[i]
+            if self.current(f.path) is not f:       # changed since: a Lookup will read it as it is now
+                continue
+            text = f"[{f.path}, lines {first} to {last}{': ' + name if name else ''}]\n" + cut("\n".join(f.lines[first - 1:last]), 1800, "[...]")
+            if len(text) > room:
+                continue
+            room -= len(text)
+            out.append(text)
+        return "\n\n".join(out)
 
     # ------------------------------------------------------------ read
 

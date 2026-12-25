@@ -351,9 +351,23 @@ with tempfile.TemporaryDirectory() as tmp:
     has(look(many, "search", "LIMIT_2999", 1), r"mod_2999\.py:2: LIMIT_2999 = 2999")
     has(look(many, "search", "how many times does the machine retry", 1), r"docs/retry\.md:3: ")
     has(look(many, "search", "return total", 1), r"^75000 lines contain")
+    start = time.perf_counter()
+    has(many.related("how often does the machine try again, is it four times?"), r"\[docs/retry\.md, lines 1 to 3: Retry\]\n# Retry")
+    assert time.perf_counter() - start < 0.3 and len(many.related("machine step value total")) <= lookup.RELATED
     look(many, "search", "e", 1), look(many, "read", "nothing_like_it", 1), look(many, "read", "step", 1), look(many, "read", "pkg3", 1)
     print(f"3,000 files ok: {ready:.1f} s to open, {briefed:.2f} s for the brief, slowest Lookup {max(times[seen:])[0]:.2f} s")
 
+    # the quick search before each question
+    found = lookup.Repo(make("found", {"net/retry.py": "MAX_TRIES = 4\n\n\ndef openConnection(host):\n    \"\"\"Dial, and try again when the line is busy.\"\"\"\n"
+                                       "    return dial(host, MAX_TRIES)\n", "paint.py": "def colour(wall):\n    return wall\n",
+                                       "conf.py": "SERVICE_TOKEN = 'zq8Xw2Lk9Pv4Rt7Yb3Nm'\n", "data/rows.json": "[\"open connection\"]\n"}))
+    has(found.related("Subhi, how does it open a connection?"), r"^\[net/retry\.py, lines 4 to 6: openConnection\]\ndef openConnection")
+    lacks(found.related("Subhi, how does it open a connection?"), "colour", "rows")
+    lacks(found.related("what is the service token?"), "zq8X")
+    assert found.related("Subhi, what about it?") == "" == found.related("")
+    (tmp / "found/net/retry.py").write_text("def openConnection(host):\n    return None\n")
+    assert found.related("Subhi, how does it open a connection?") == ""      # changed since, so left to a Lookup
+    lacks(evil.related("what leaked from the secret notes and the outside folder?"), "marker")
 for repo in (tw, shop, awk, evil, sec):
     assert len(repo.brief()) <= lookup.BRIEF
 print("OK")

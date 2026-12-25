@@ -96,8 +96,8 @@ class Call:
     # not --mute-audio: in a visible window it also silences the call audio we receive
     ARGS = ["--autoplay-policy=no-user-gesture-required"]
 
-    def __init__(self, on_text):
-        self.on_text = on_text
+    def __init__(self, on_text, on_say):
+        self.on_text, self.on_say = on_text, on_say
         self.seconds = self.seconds_loud = 0  # of call audio received, and how much of it was not silence
         self.last_loud = time.monotonic()
         self.talk_until, self.told = 0, ""
@@ -173,6 +173,7 @@ class Call:
             pass  # the page has gone, and Subhi's voice with it
 
     async def say(self, text):
+        self.on_say(text)
         pcm, rate = await voice.speech(text)
         left = await self.page.evaluate("([b, r]) => window.__subhi.play(b, r)", [base64.b64encode(pcm).decode(), rate])
         self.talk_until = time.monotonic() + left
@@ -296,13 +297,14 @@ def close_when_open(opening):
         repos.close_repo(opening.result())
 
 
-async def attend(url, open_repo, on_status=None, stop=None, changes=None, budget=None):
+async def attend(url, open_repo, on_status=None, stop=None, changes=None, budget=None, on_line=None, asked=None):
     """Join the call and stay until it is over. Returns {"minutes", "questions", "cost", "ended"}, or raises CallError.
     open_repo() returns the Repo; it runs in a thread while Subhi joins. on_status(status) gets a new dict at every change.
     stop: an asyncio.Event that makes Subhi leave. changes: an asyncio.Queue; put another open_repo in it to change repo.
-    budget: dollars this call may cost."""
+    budget: dollars this call may cost. on_line(who, text) gets each line as it is said; who is "heard", "asked", "subhi" or "looked".
+    asked: an asyncio.Queue; a question put in it is answered aloud, as if someone had asked Subhi."""
     stop, changes = stop or asyncio.Event(), changes or asyncio.Queue()
-    ended, arrived, greeted = "Subhi was told to leave.", None, asyncio.Event()
+    ended, arrived, greeted, typing = "Subhi was told to leave.", None, asyncio.Event(), []
     state = {"status": "joining", "minutes": 0, "questions": 0, "cost": 0, "error": None}
 
     def show(**news):
@@ -317,7 +319,26 @@ async def attend(url, open_repo, on_status=None, stop=None, changes=None, budget
         echo = named and difflib.SequenceMatcher(None, text.lower(), call.told.lower()).ratio() > 0.8
         named = named and not echo
         words("heard:", text, "  <- my name" if named else "  <- my own voice" if echo else "")
+        if on_line and not echo:
+            on_line("asked" if named else "heard", brain.tidy(text) if named else text)
         await subhi.on_text(text, named)
+
+    def on_say(text):
+        if on_line and text != brain.OPENER:
+            on_line("subhi", text)
+
+    def on_look(text):
+        words(f"  ({text})")
+        if on_line:
+            on_line("looked", text)
+
+    async def typed():
+        while asked:
+            text = f"Subhi, {await asked.get()}"
+            words("typed:", text)
+            if on_line:
+                on_line("asked", text)
+            await subhi.on_text(text, True, typed=True)
 
     async def leave():
         nonlocal ended
@@ -378,10 +399,11 @@ async def attend(url, open_repo, on_status=None, stop=None, changes=None, budget
 
     async def stay():
         """Returns why the call is over."""
-        nonlocal arrived
-        button, asked = await join(call, url, lambda: show(status="waiting_for_admission"))
+        nonlocal arrived, typing
+        button, let_in = await join(call, url, lambda: show(status="waiting_for_admission"))
         arrived = time.monotonic()
         show(status="in_call")
+        typing = [asyncio.create_task(typed())] if asked else []
         log("in the call")
         await asyncio.sleep(2)
         before, call.last_loud = call.seconds_loud, time.monotonic()  # Meet's own chimes don't count
@@ -389,9 +411,9 @@ async def attend(url, open_repo, on_status=None, stop=None, changes=None, budget
             show()
             spoken = call.seconds_loud - before
             # If someone let Subhi in, they are there to be greeted. Otherwise wait for a sound, and then a pause.
-            if not greeted.is_set() and (asked or spoken > 10 or spoken and call.quiet_for() > 1):
+            if not greeted.is_set() and (let_in or spoken > 10 or spoken and call.quiet_for() > 1):
                 greeted.set()
-                if asked or not subhi.task:  # already asked something: answering is greeting enough
+                if let_in or not subhi.task:  # already asked something: answering is greeting enough
                     failed = state["error"] and not subhi.repo
                     await call.tell(f"Hi, I'm Subhi. {subhi.unready}" if failed else brain.greeting(subhi.repo))
             if tick % 60 == 0:
@@ -403,7 +425,7 @@ async def attend(url, open_repo, on_status=None, stop=None, changes=None, budget
                 log(f"only silence so far ({call.seconds:.0f} s received)", await call.page.evaluate("window.__subhi.report()"))
             if tick % 5 == 4 and not await button.count():
                 return "The call ended."
-            for needed in call.reader, reading:
+            for needed in call.reader, reading, *typing:
                 if needed.done():
                     needed.result()
                     raise CallError("crashed", "Subhi stopped hearing the call, so it left.")
@@ -429,10 +451,10 @@ async def attend(url, open_repo, on_status=None, stop=None, changes=None, budget
                 raise
             return "Subhi's browser was closed."
 
-    call = Call(on_text)
+    call = Call(on_text, on_say)
     with only_one(PROFILE):
         async with brain.client() as http:
-            subhi = brain.Subhi(http, call.say, call.hush, call.quiet_for, words, leave=leave)
+            subhi = brain.Subhi(http, call.say, call.hush, call.quiet_for, words, leave=leave, on_look=on_look)
             reading = asyncio.create_task(follow_repos())
             try:
                 if not voice.loaded():
@@ -443,6 +465,8 @@ async def attend(url, open_repo, on_status=None, stop=None, changes=None, budget
                         try:
                             ended = await unless(stop, stay_or_closed()) or ended
                         finally:
+                            for task in typing:
+                                task.cancel()
                             show()
                             call.deaf = True  # what is still being transcribed must not start another answer
                             await subhi.drop()

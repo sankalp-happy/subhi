@@ -1,0 +1,14 @@
+#!/bin/bash
+# Everything Subhi can be told to do from a terminal is in cli.py. This finds its Python, and makes it the first time.
+cd "$(dirname "$(readlink -f "$0")")" || exit
+if [ "$1" = setup ]; then
+  [ "$(uname -sm)" = "Darwin arm64" ] || { echo "Subhi needs a Mac with Apple silicon."; exit 1; }
+  command -v swiftc >/dev/null || { echo "First install Apple's compiler: xcode-select --install"; exit 1; }
+  python=$(command -v python3.12) || { echo "First install Python 3.12, for example: brew install python@3.12"; exit 1; }
+  [ -x .venv/bin/python ] || "$python" -m venv .venv || exit
+  echo "installing what Subhi needs (about 2 GB the first time)"
+  .venv/bin/pip install -q --disable-pip-version-check -r requirements.txt && .venv/bin/playwright install chromium --no-shell || exit
+elif [ ! -x .venv/bin/python ]; then
+  echo "Not set up yet. Run: ./subhi setup"; exit 1
+fi
+exec .venv/bin/python cli.py "$@"
