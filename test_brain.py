@@ -123,6 +123,12 @@ async def check_turns():
     wait, brain.GIVE_UP = 0.2, 0.1
     assert await hear("Subhi, hello?", True) == (["Subhi, hello?"], [brain.SORRY])
     brain.think, brain.GIVE_UP = real, 4
+    for order in ("Subhi, check the code: is it fast?", "Subhi check that", "Subhi, can you double check that?", "Subhi, is it 78%? Please verify.",
+                  "Subhi, I want you to check", "Subhi, look it up", "Subhi, go and check", "Could you verify it, Subhi?"):
+        assert brain.CHECK.search(order), order
+    for question in ("Subhi, how do you check that a rename worked?", "Subhi, how can you verify it?", "Subhi, what does the check do?",
+                     "Subhi, is there a health check?", "Subhi, who verifies the results?"):
+        assert not brain.CHECK.search(question), question
     print("turn-taking ok")
 
 

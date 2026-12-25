@@ -9,7 +9,7 @@
   ./subhi signin                   sign in to Subhi's Google account
 
 REPO is a saved name or a link to a public repo. Left out, it is the last one used."""
-import asyncio, getpass, json, os, platform, shutil, sqlite3, subprocess, sys, tempfile, time, wave, webbrowser
+import asyncio, getpass, json, os, platform, shutil, signal, sqlite3, subprocess, sys, tempfile, time, wave, webbrowser
 from pathlib import Path
 
 import httpx
@@ -172,6 +172,7 @@ async def ask(spec, question, aloud):
         repo = await asyncio.to_thread(repos.open_repo, spec)
     except repos.RepoError as e:
         sys.exit(str(e))
+    signal.signal(signal.SIGINT, signal.default_int_handler)  # asyncio's own would wait for the next line to be typed
     begun = 0
 
     async def speak(text):
@@ -189,7 +190,7 @@ async def ask(spec, question, aloud):
         async with brain.client() as http:
             subhi = brain.Subhi(http, speak, hush, lambda: 99, lambda *_: None, repo)
             print(f"{repo.name} {repo.commit}" + ("" if question else ". Ask away; an empty line ends it."))
-            while text := question or (await asyncio.to_thread(input, "\n> ")).strip():
+            while text := question or input("\n> ").strip():
                 begun, asked = 0, time.monotonic()
                 await subhi.on_text(f"Subhi, {text}", True, typed=True)
                 if subhi.task:

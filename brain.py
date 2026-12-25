@@ -52,7 +52,9 @@ ASKS = re.compile(r"\?|^((hey|hi|hello|ok|okay|so|and|um|now|right|alright|thank
                   r"([,.]| (?!(is|was|has|had|will|did|does|said|and|or)\b))\W*\w"
                   r"|\bSubhi\W+(what|how|why|who|when|where|which|can|could|tell|explain|confirm|check)\b", re.I)
 # The speaker wants a Lookup, even if the brief has the answer.
-CHECK = re.compile(r"\b(check|verify|look (it |that |this |them )?up"
+CHECK = re.compile(r"(?:^|[,.;:?!]|\b(?:subhi|please|just|quickly|and|then|you to|(?<!how )(?:can|could|will|would) you|let[’']?s|go))\s*"
+                   r"(?:(?:and|please|just|quickly|also|double|actually)[ -])*(?:check|verify)\b"  # an order, not "how do you check"
+                   r"|\b(look (it |that |this |them )?up"
                    r"|(look|search) (in|into|at|through) (the|your) (code|source|repo|results?))\b", re.I)
 # The model saying it will look, or has looked. The first is said here instead; the second must be true.
 PROMISE = re.compile(r"\b(let me|i[’']ll|i will|i[’']m going to|i need to) (just |quickly |first )?"

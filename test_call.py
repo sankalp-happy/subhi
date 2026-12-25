@@ -1,5 +1,5 @@
 """One POST to the real service brings Subhi into a fake two-way WebRTC call on localhost, where it is asked three things
-and then told to leave. Checks its answers are right and heard. Opens a browser window, takes under two minutes and costs
+aloud and one by typing, and then told to leave. Checks its answers are right and heard. Opens a browser window, takes under two minutes and costs
 about $0.002.
 
   python test_call.py joining     instead: every way of joining and leaving, and changing repo. Free, about a minute"""
@@ -123,9 +123,9 @@ async def whole():
         quiet_at = time.monotonic() + left
         return left
 
-    async def listen_to_ears(self, text, named):
-        got.append(text)
-        await on_text(self, text, named)
+    async def listen_to_ears(self, text, named, typed=False):
+        got.append("" if typed else text)
+        await on_text(self, text, named, typed)
 
     async def watch():
         while True:
@@ -165,6 +165,11 @@ async def whole():
         Web.clips.put(clip)
         await until(lambda: seen[-1][1]["questions"] > before, 40, "an answer")
         await spoken()
+    before = seen[-1][1]["questions"]
+    await asyncio.to_thread(ask, "POST", "/call/ask", {"text": "which port does the demo page run on?"})
+    await until(lambda: seen[-1][1]["questions"] > before, 40, "an answer to the typed question")
+    await spoken()
+    lines = (await asyncio.to_thread(ask, "GET", "/call/lines"))[1]["lines"]
     Web.clips.put(clips[-1])
     await until(lambda: seen[-1][1]["status"] == "ended", 25, "Subhi to leave")
     watching.cancel()
@@ -173,15 +178,18 @@ async def whole():
     assert "every call" in answers, f"no answer to the first question: {answers!r}"
     assert "78%" in answers, f"the wrong claim was not corrected: {answers!r}"
     assert "Let me check the code." in said, f"no Lookup for the third question: {answers!r}"
+    assert "8765" in answers, f"the typed question was not answered: {answers!r}"
+    assert {line["who"] for line in lines} == {"heard", "asked", "subhi", "looked"}, lines
+    assert not (await asyncio.to_thread(ask, "GET", "/call/lines"))[1]["lines"], "what was said outlived the call"
     assert re.search(r"600|10 minutes|ten minutes", answers), f"the Lookup did not give the time limit: {answers!r}"
     heard = " ".join(got).lower()
     assert "every call" in heard and "78%" in heard and "let me check" in heard, f"the caller did not hear Subhi's answers: {heard!r}"
     assert [s["status"] for _, s in seen] == ["joining", "waiting_for_admission", "in_call", "ended"], seen
-    assert "asked Subhi to leave" in end["ended"] and end["questions"] >= 3 and end["cost"] > 0 and "error" not in end, end
+    assert "asked Subhi to leave" in end["ended"] and end["questions"] >= 4 and end["cost"] > 0 and "error" not in end, end
     assert Web.left and not (c.PROFILE / "SingletonLock").is_symlink(), "it did not leave by the button, or left a browser open"
     service.cancel()
     await asyncio.wait([service])
-    print(f"PASS: asked, answered and heard, three times, then left. {time.monotonic() - t0:.0f} s, ${end['cost']:.4f}")
+    print(f"PASS: asked, answered and heard, three times, and once by typing, then left. {time.monotonic() - t0:.0f} s, ${end['cost']:.4f}")
 
 
 # ---------------------------------------------------------------- joining and leaving, with stand-ins for voice and repos

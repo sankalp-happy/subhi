@@ -197,7 +197,6 @@ The TraceWeave tests expect [traceweave-harness](https://github.com/sankalp-happ
 - The Mac must be awake and online, and there can be one call at a time.
 - Search matches words, not meaning, though it does see that "opening connections" and `openConnection` are the same. So a question in other words than the repo's can end in "I couldn't find that".
 - It believes a README that is wrong or unclear unless it has a reason to look further.
-- Any question containing "check" or "verify" causes a Lookup, even "how do you check that a rename worked?".
 - Hiding keys and passwords works by pattern. An unusual one can get through, so don't rely on it.
 - English only, and no speaker names.
 - Meet can change how it plays sound, or refuse Subhi. It joins openly as an AI and does nothing to get around Meet's bot screening. Telling "signed out" and "refused" apart rests on guesses about Meet's page.
