@@ -92,7 +92,7 @@ def test_links():
 
 def git(folder, *args, **how):
     return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], cwd=folder,
-                          capture_output=True, text=True, check=True, env=os.environ | {"GIT_CONFIG_GLOBAL": "/dev/null"}, **how).stdout.strip()
+                          capture_output=True, text=True, check=True, env=os.environ | {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}, **how).stdout.strip()
 
 
 def make(name):
