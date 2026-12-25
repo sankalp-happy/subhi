@@ -167,21 +167,23 @@ With each question, the README's opening, the file list, what the quick search f
 
 | | Result | How |
 |---|---|---|
-| TraceWeave, 31 typed questions | 29 right as marked (28 needed), no invented numbers | `test_brain.py` |
-| TraceWeave, 20 questions that need a Lookup | 18 right (17 needed) | `test_exam.py both` |
-| Switchboard, 8 questions, no adapter | 7 right (7 needed) | `test_exam.py switchboard` |
+| **New questions**, 8 on TraceWeave and 8 on Switchboard, written by a separate AI agent that hadn't read Subhi's rules, and asked once | 16 right, no invented numbers | `test_exam.py unseen` |
+| TraceWeave, 31 typed questions | 30 right as marked (28 needed), no invented numbers | `test_brain.py` |
+| TraceWeave, 20 questions that need a Lookup | 19 right (17 needed) | `test_exam.py both` |
+| Switchboard, 8 questions, no adapter | 7 right (7 needed), before the quick search | `test_exam.py switchboard` |
 | False claims to have checked something | none, in all of the above | the same tests |
 | Request to being in the call | about 4 s, with the voice loaded | `test_call.py`, simulated call |
 | "Let me check", then the answer | 1.2 to 1.7 s, then 2.8 to 2.9 s after the question | `test_call.py`, one run |
 | Reading a repo | under 0.3 s for a small one, about 3 s for 3,600 files; a small download adds 2 to 3 s | `test_lookup.py`, `test_repos.py` |
 | Project words heard right, such as PyCG or toolz | 46 of 55, against 18 without the list of words | `test_ears.py`, synthetic voices at call quality |
 | Name caught | 28 of 40, with 1 false alarm ("So be it"). On an earlier, easier set: 30 of 30 and 0 of 60 | the same. Most misses are one American voice |
-| Cost | $0.0003 to $0.0007 a question | OpenRouter's own figures |
+| Cost | $0.0003 to $0.0018 a question | OpenRouter's own figures |
 
 Read these with care:
 
-- These are one run each, of a model that varies. Earlier runs of nearly the same code gave 28 to 30, 17 to 18, and 7.
-- The rules were tuned after reading answers to these same questions, so expect somewhat less on new ones. Write new questions before claiming a better score.
+- These are one run each, of a model that varies. Earlier runs of nearly the same code gave 28 to 30 and 17 to 18. Those two were last run just before the latest changes to turn-taking and the rules.
+- The rules were tuned after reading answers to the older questions, so only the new ones are a fair test, and 16 is not many. They have now been used once. Write others before claiming a better score.
+- In that run half the questions needed no Lookup. When one was needed, the answer came a median of 4.9 s after "Let me check", on a busy Mac.
 - The marking is by rule. Reading the answers found mistakes it had passed, and one good answer it had failed.
 - With no notes, more questions need a Lookup, so more answers start with "Let me check the code".
 
@@ -199,7 +201,7 @@ Read these with care:
 # one or two cents in all
 .venv/bin/python test_brain.py
 .venv/bin/python test_exam.py both
-SWITCHBOARD=/path/to/switchboard .venv/bin/python test_exam.py switchboard
+SWITCHBOARD=/path/to/switchboard .venv/bin/python test_exam.py switchboard    # or: unseen
 .venv/bin/python test_call.py            # one request, three spoken questions, "Subhi, leave"
 ```
 
