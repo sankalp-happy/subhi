@@ -1,26 +1,26 @@
 #!/bin/bash
-# Everything Subhi can be told to do from a terminal is in cli.py. This finds its Python, and makes it the first time.
-here=$(dirname "$(readlink -f "$0")")  # without going there: "subhi add ." means the folder you are in
+# Everything Jarvis can be told to do from a terminal is in cli.py. This finds its Python, and makes it the first time.
+here=$(dirname "$(readlink -f "$0")")  # without going there: "jarvis add ." means the folder you are in
 python=$here/.venv/bin/python
 stop() { echo "$1" >&2; exit 1; }
 if [ "$1" = setup ] && [ $# = 1 ]; then
   [ "$(uname -s)" = Darwin ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] ||
-    stop "Subhi needs a Mac with Apple silicon."
+    stop "Jarvis needs a Mac with Apple silicon."
   [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 26 ] ||
-    stop "Subhi needs macOS 26 or later. Update in System Settings, General, Software Update."
+    stop "Jarvis needs macOS 26 or later. Update in System Settings, General, Software Update."
   xcode-select -p >/dev/null 2>&1 || stop "First install Apple's compiler: xcode-select --install"
-  trap 'stop "Stopped. Carry on later with: ./subhi setup"' INT
+  trap 'stop "Stopped. Carry on later with: ./jarvis setup"' INT
   if ! "$python" -m pip --version >/dev/null 2>&1; then  # none yet, or setup was stopped while making it
     new=$(command -v python3.12) || stop "First install Python 3.12, from python.org or with: brew install python@3.12"
     "$new" -m venv --clear "$here/.venv" 2>/dev/null ||
       stop "Couldn't make the folder $here/.venv. Check that you may write there and that the disk isn't full."
   fi
-  echo "installing what Subhi needs (about 2 GB the first time, which can take ten minutes)"
+  echo "installing what Jarvis needs (about 2 GB the first time, which can take ten minutes)"
   "$python" -m pip install -qq --disable-pip-version-check -r "$here/requirements.txt" &&
     "$python" -m playwright install chromium --no-shell ||
-    stop "Couldn't install everything. Check the internet connection, then run ./subhi setup again: it carries on from here."
+    stop "Couldn't install everything. Check the internet connection, then run ./jarvis setup again: it carries on from here."
   trap - INT
 elif [ ! -x "$python" ]; then
-  stop "Not set up yet. Run: ./subhi setup"
+  stop "Not set up yet. Run: ./jarvis setup"
 fi
 exec "$python" "$here/cli.py" "$@"

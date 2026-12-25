@@ -1,4 +1,4 @@
-"""Checks the commands in cli.py and subhi. Free and quick: a small server here stands in for OpenRouter, and everything
+"""Checks the commands in cli.py and jarvis. Free and quick: a small server here stands in for OpenRouter, and everything
 that is saved goes into a temporary folder.   .venv/bin/python test_cli.py"""
 import contextlib, getpass, io, json, shutil, sqlite3, stat, subprocess, tempfile, threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -62,17 +62,17 @@ def key(value):
 
 
 def words():
-    works("help", saying="./subhi setup")
-    works("--help", saying="./subhi setup")
+    works("help", saying="./jarvis setup")
+    works("--help", saying="./jarvis setup")
     fails("dance", saying='no command "dance"')
-    fails("start", "now", saying="./subhi    ")
-    fails("add", saying="./subhi add FOLDER")
-    fails("check", "x", saying="./subhi check")
-    fails("call", saying="./subhi call LINK")
+    fails("start", "now", saying="./jarvis    ")
+    fails("add", saying="./jarvis add FOLDER")
+    fails("check", "x", saying="./jarvis check")
+    fails("call", saying="./jarvis call LINK")
     fails("call", "https://example.com", saying="not a Google Meet link")
     fails("ask", "what", "is", "this", saying="in quotes")
     for command in cli.COMMANDS:  # each has a line in the help to show when it is used wrongly
-        fails(command, "1", "2", "3", saying="./subhi")
+        fails(command, "1", "2", "3", saying="./jarvis")
 
 
 def env(tmp):
@@ -125,7 +125,7 @@ def saving(tmp):
     fails("add", str(tmp), saying="not a git repo")
     fails("add", "https://github.com/pallets/click", saying="use its link")
     works("list", saying=str(one))
-    fails("remove", "nope", saying="./subhi list")
+    fails("remove", "nope", saying="./jarvis list")
     works("remove", "other", saying="Forgot other")
     assert repos.saved() == ["my app"] and (one / "README.md").exists()
     fails("ask", "nope", "what?", saying="I know my app")
@@ -141,7 +141,7 @@ def saving(tmp):
 
 def account(tmp):
     repos.SAVED.write_text(json.dumps({"two": str(tmp / "two")}))
-    fails("call", MEET, "two", saying="./subhi signin")
+    fails("call", MEET, "two", saying="./jarvis signin")
     folder = tmp / "profile/Default/Network"
     folder.mkdir(parents=True)
     with contextlib.closing(sqlite3.connect(folder / "Cookies")) as db:
@@ -155,19 +155,19 @@ def account(tmp):
 
 def port():
     fails("start", saying="taken by another program")
-    Fake.page = "<title>Subhi</title>"
+    Fake.page = "<title>Jarvis</title>"
     fails("start", saying="already running")
 
 
 def script(tmp):
-    """The subhi script, with a stand-in for its Python that only repeats what it was given."""
+    """The jarvis script, with a stand-in for its Python that only repeats what it was given."""
     home = tmp / "a folder"
     home.mkdir()
-    shutil.copy(HERE / "subhi", home)
-    (tmp / "link").symlink_to(home / "subhi")
+    shutil.copy(HERE / "jarvis", home)
+    (tmp / "link").symlink_to(home / "jarvis")
     sh = lambda *args: subprocess.run([tmp / "link", *args], cwd="/", capture_output=True, text=True)
     done = sh("list")
-    assert done.returncode == 1 and done.stderr == "Not set up yet. Run: ./subhi setup\n", done
+    assert done.returncode == 1 and done.stderr == "Not set up yet. Run: ./jarvis setup\n", done
     python = home / ".venv/bin/python"
     python.parent.mkdir(parents=True)
     python.write_text('#!/bin/bash\nprintf "%s|" "$PWD" "$@"\nexit 3\n')

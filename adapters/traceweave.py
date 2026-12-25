@@ -127,7 +127,7 @@ NOTE = ("In Study 2, the exact rename that got 9 of 9 is the known right answer,
 
 
 def tools(repo):
-    """[(name, schema, function, what Subhi says first)]"""
+    """[(name, schema, function, what Jarvis says first)]"""
     return [("read_results", tool(
         "read_results", "Read the recorded numbers of one study. Recorded results settle any question about a number, score or count.",
         "topic", "ground_truth: calls recorded and how many static analysis finds. study1: precision, recall and F1 at spotting calls, "

@@ -27,9 +27,9 @@ Then, one after another, because they need all three: join and run every test, a
 
 - The 31 existing questions still pass, with no invented numbers and first words no slower than before (0.58 s median).
 - At least 9 of the 10 new questions are right, each with a real Lookup behind it.
-- In no answer does Subhi say it checked without having done so.
+- In no answer does Jarvis say it checked without having done so.
 - A Lookup question works out loud in the simulated call.
 
 ## Outcome, 25 December 2026
 
-Built and joined. Everything above holds except one: on 10 unseen questions Subhi got 8, not 9. Both misses were honest ("I couldn't find..."). In the spoken test a Lookup used to start over whenever anyone said anything; it no longer does.
+Built and joined. Everything above holds except one: on 10 unseen questions Jarvis got 8, not 9. Both misses were honest ("I couldn't find..."). In the spoken test a Lookup used to start over whenever anyone said anything; it no longer does.

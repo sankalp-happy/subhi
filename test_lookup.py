@@ -726,13 +726,13 @@ one() { echo it\'s; }
     found = lookup.Repo(make("found", {"net/retry.py": "MAX_TRIES = 4\n\n\ndef openConnection(host):\n    \"\"\"Dial, and try again when the line is busy.\"\"\"\n"
                                        "    return dial(host, MAX_TRIES)\n", "paint.py": "def colour(wall):\n    return wall\n",
                                        "conf.py": "SERVICE_TOKEN = 'zq8Xw2Lk9Pv4Rt7Yb3Nm'\n", "data/rows.json": "[\"open connection\"]\n"}))
-    has(found.related("Subhi, how does it open a connection?"), r"^\[net/retry\.py, lines 4 to 6: openConnection\]\ndef openConnection")
-    lacks(found.related("Subhi, how does it open a connection?"), "colour", "rows")
+    has(found.related("Jarvis, how does it open a connection?"), r"^\[net/retry\.py, lines 4 to 6: openConnection\]\ndef openConnection")
+    lacks(found.related("Jarvis, how does it open a connection?"), "colour", "rows")
     lacks(found.related("what is the service token?"), "zq8X")
-    has(found.related("Subhi, how does it do that?", '"Subhi, does it open connections?" You answered: "Yes."'), "def openConnection")
-    assert found.related("Subhi, what about it?") == "" == found.related("")
+    has(found.related("Jarvis, how does it do that?", '"Jarvis, does it open connections?" You answered: "Yes."'), "def openConnection")
+    assert found.related("Jarvis, what about it?") == "" == found.related("")
     (tmp / "found/net/retry.py").write_text("def openConnection(host):\n    return None\n")
-    assert found.related("Subhi, how does it open a connection?") == ""      # changed since, so left to a Lookup
+    assert found.related("Jarvis, how does it open a connection?") == ""      # changed since, so left to a Lookup
     lacks(evil.related("what leaked from the secret notes and the outside folder?"), "marker")
     words = lookup.Repo(make("words", {  # for the transcriber: names, but no word that a dictionary has in some form
         "README.md": "# Zed\nThe strongest builders dropped earlier labelled tries. `open_repo` uses PyCG and toolz.\n",

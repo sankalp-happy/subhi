@@ -1,11 +1,11 @@
-# Subhi
+# Jarvis
 
 An AI participant in a Google Meet call that answers spoken questions about a project, using only that project's own material.
 
 ## Language
 
 **Agent**:
-Subhi, the AI that sits in a call as its own named participant and speaks for itself, never as the **Host**.
+Jarvis, the AI that sits in a call as its own named participant and speaks for itself, never as the **Host**.
 _Avoid_: Bot, assistant, notetaker
 
 **Host**:

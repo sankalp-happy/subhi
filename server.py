@@ -1,6 +1,6 @@
-"""Brings Subhi into a call when asked over HTTP, so that a phone can do it. The requests are in docs/plan-remote.md.
+"""Brings Jarvis into a call when asked over HTTP, so that a phone can do it. The requests are in docs/plan-remote.md.
 
-  python server.py [port]        8787 unless given. Ctrl+C makes Subhi leave, then stops
+  python server.py [port]        8787 unless given. Ctrl+C makes Jarvis leave, then stops
 
 It listens on this Mac only: `tailscale serve` is what lets the Host's own devices reach it. GET / is a page to run it
 from, and there are an icon and a name for a phone's home screen. Every other request needs the token in .env, made here
@@ -104,7 +104,7 @@ class Pairing:
         if not self.code or time.time() > self.ends:
             self.code = None
             raise Refusal(403, "no_code", "No code is waiting. Make one with \"Add a device\" on a device that is paired, "
-                                          "or start Subhi's service again in the Mac's terminal.")
+                                          "or start Jarvis's service again in the Mac's terminal.")
         right = hmac.compare_digest(guess.encode(), self.code.encode())
         self.tries -= 1
         if right or not self.tries:
@@ -116,7 +116,7 @@ class Pairing:
 
 # ---------------------------------------------------------------- the one call there can be
 
-class Subhi:
+class Jarvis:
     """Runs on the event loop only, one method at a time, so two requests can never start two calls."""
 
     ready = False  # until the voice is loaded. A call can be asked for before: joining then takes longer
@@ -136,18 +136,18 @@ class Subhi:
         about = {"ready": f"It has read {name}.", "failed": wrong["message"] if wrong else "It has no repo."}.get(
             repo.get("status"), f"It is reading {name}.")
         if s["status"] == "idle":
-            return "Subhi is free." if self.ready else "Subhi is waking up. You can already send it to a call."
+            return "Jarvis is free." if self.ready else "Jarvis is waking up. You can already send it to a call."
         if s["status"] == "ended":
             return wrong["message"] if wrong and wrong["code"] != "repo_failed" else (
                 f"{s.get('ended') or 'The call is over.'} {s['minutes']:g} minutes, "
                 f"{s['questions']} question{'s' * (s['questions'] != 1)}, ${s['cost']:.4f}.")
         if self.stop.is_set():
-            return "Subhi is leaving."
+            return "Jarvis is leaving."
         if s["status"] == "joining":
-            return f"Subhi is joining, reading {name}." if repo.get("status") == "reading" else f"Subhi is joining. {about}"
+            return f"Jarvis is joining, reading {name}." if repo.get("status") == "reading" else f"Jarvis is joining. {about}"
         if s["status"] == "waiting_for_admission":
-            return f"Subhi is asking to join: let it in. {about}"
-        return f"Subhi is in the call. {about}"
+            return f"Jarvis is asking to join: let it in. {about}"
+        return f"Jarvis is in the call. {about}"
 
     def now(self, http=200, message=None):
         used = spent_this_month() + (self.status["cost"] if self.busy() else 0)
@@ -156,16 +156,16 @@ class Subhi:
 
     def start(self, meet, repo, ref):
         if self.closed:
-            raise Refusal(503, "stopping", "Subhi's service is shutting down.")
+            raise Refusal(503, "stopping", "Jarvis's service is shutting down.")
         if self.busy():
             if self.stop.is_set():
-                raise Refusal(409, "leaving", "Subhi is just leaving a call. Try again in a few seconds.")
+                raise Refusal(409, "leaving", "Jarvis is just leaving a call. Try again in a few seconds.")
             if self.status["meet"] != meet:
-                raise Refusal(409, "busy", "Subhi is already in another call.")
+                raise Refusal(409, "busy", "Jarvis is already in another call.")
             return self.now()
         left = self.budget - spent_this_month()
         if left <= 0:
-            raise Refusal(402, "budget_reached", f"Subhi's budget for this month, ${self.budget:g}, is used up.")
+            raise Refusal(402, "budget_reached", f"Jarvis's budget for this month, ${self.budget:g}, is used up.")
         self.status = {"status": "joining", "meet": meet, "repo": self.reading(repo), "minutes": 0, "questions": 0, "cost": 0}
         self.stop, self.changes, self.asked_here = asyncio.Event(), asyncio.Queue(), asyncio.Queue()
         self.id, self.lines = secrets.token_hex(4), collections.deque(maxlen=200)
@@ -179,16 +179,16 @@ class Subhi:
 
     def change(self, repo, ref):
         if not self.busy() or self.stop.is_set():
-            raise Refusal(409, "no_call", "Subhi isn't in a call.")
+            raise Refusal(409, "no_call", "Jarvis isn't in a call.")
         self.status = {**self.status, "repo": self.reading(repo)}
         self.changes.put_nowait(functools.partial(repos.open_repo, repo, ref))
         return self.now(202)
 
     def ask(self, text):
         if self.status["status"] != "in_call" or self.stop.is_set():
-            raise Refusal(409, "no_call", "Subhi isn't in the call right now.")
+            raise Refusal(409, "no_call", "Jarvis isn't in the call right now.")
         self.asked_here.put_nowait(text)
-        return self.now(202, "Passed on to Subhi.")
+        return self.now(202, "Passed on to Jarvis.")
 
     def said(self, after):
         lines = [line for line in self.lines if line["n"] > after]
@@ -197,7 +197,7 @@ class Subhi:
 
     def leave(self):
         if not self.busy():
-            return self.now(message="Subhi isn't in a call.")
+            return self.now(message="Jarvis isn't in a call.")
         self.stop.set()
         return self.now(202)
 
@@ -222,7 +222,7 @@ class Subhi:
             error = {"code": e.code, "message": e.message}
         except (Exception, SystemExit):
             traceback.print_exc()
-            error = {"code": "crashed", "message": "Something went wrong and Subhi left. The Mac's terminal shows what."}
+            error = {"code": "crashed", "message": "Something went wrong and Jarvis left. The Mac's terminal shows what."}
         finally:
             self.id, self.lines = None, []
             self.status = {**self.status, "status": "ended"} | ({"error": error} if error else {})
@@ -269,9 +269,9 @@ def policy(page):
 
 
 class Web(BaseHTTPRequestHandler):
-    token = subhi = pairing = loop = None  # set by serve()
+    token = jarvis = pairing = loop = None  # set by serve()
     timeout = 10  # seconds a client may keep us waiting
-    server_version, sys_version = "Subhi", ""
+    server_version, sys_version = "Jarvis", ""
 
     def on_loop(self, act, *args):
         async def run():
@@ -321,24 +321,24 @@ class Web(BaseHTTPRequestHandler):
             names = repos.saved()
             return 200, {"repos": names, "message": f"{len(names)} saved repo{'s' * (len(names) != 1)}."}
         if does == "GET /call":
-            return self.on_loop(self.subhi.now)
+            return self.on_loop(self.jarvis.now)
         if does == "DELETE /call":
-            return self.on_loop(self.subhi.leave)
+            return self.on_loop(self.jarvis.leave)
         if does == "PATCH /call":
-            return self.on_loop(self.subhi.change, *read_fields(body, "repo", ["ref"]))
+            return self.on_loop(self.jarvis.change, *read_fields(body, "repo", ["ref"]))
         if does == "POST /call":
             text, repo, ref = read_fields(body, "meet", ["repo", "ref"])
             link = call.meet_link(text)
             if not link:
                 raise Refusal(400, "bad_link", "I need one Google Meet link, like https://meet.google.com/abc-defg-hij")
-            return self.on_loop(self.subhi.start, link, repo, ref)
+            return self.on_loop(self.jarvis.start, link, repo, ref)
         if does == "GET /call/lines":
             after = urllib.parse.parse_qs(query).get("after", ["0"])[-1]
             if not re.fullmatch(r"[0-9]{1,15}", after):
                 raise Refusal(400, "bad_request", "'after' must be the number of a line.")
-            return self.on_loop(self.subhi.said, int(after))
+            return self.on_loop(self.jarvis.said, int(after))
         if does == "POST /call/ask":
-            return self.on_loop(self.subhi.ask, *read_fields(body, "text"))
+            return self.on_loop(self.jarvis.ask, *read_fields(body, "text"))
         if self.path in (*FILES, "/pair", "/pair/new", "/repos", "/call", "/call/lines", "/call/ask"):
             raise Refusal(405, "not_allowed", f"{self.path} doesn't take {self.command}.")
         raise Refusal(404, "not_found", "There is nothing at this address.")
@@ -400,12 +400,12 @@ async def serve(port=PORT, show=None):
     try:
         web = ThreadingHTTPServer(("127.0.0.1", port), Web)
     except OSError as e:
-        sys.exit(f"Can't listen on port {port}: {e.strerror}. Is Subhi's service already running?")
+        sys.exit(f"Can't listen on port {port}: {e.strerror}. Is Jarvis's service already running?")
     quit = asyncio.Event()
     call.on_quit(quit)
     call.SHOW_WORDS = sys.stdout.isatty()  # never into a log file
-    subhi = Subhi(budget)
-    Web.token, Web.subhi, Web.pairing, Web.loop = token, subhi, Pairing(), asyncio.get_running_loop()
+    jarvis = Jarvis(budget)
+    Web.token, Web.jarvis, Web.pairing, Web.loop = token, jarvis, Pairing(), asyncio.get_running_loop()
     threading.Thread(target=web.serve_forever, args=(0.1,), daemon=True).start()
     waking = asyncio.create_task(ready())  # 10 s, or a minute on a busy Mac: the page needn't wait for it
     try:
@@ -418,22 +418,22 @@ async def serve(port=PORT, show=None):
         if show:
             await asyncio.to_thread(show, f"http://127.0.0.1:{port}/#code={code}")
         if await call.unless(quit, waking):  # if it failed, that ends the service here
-            subhi.ready = True
+            jarvis.ready = True
             print(f"ready on http://127.0.0.1:{port}, ${spent_this_month():.2f} of ${budget:g} used this month", flush=True)
             await quit.wait()
-        subhi.closed = True
-        if subhi.busy():
+        jarvis.closed = True
+        if jarvis.busy():
             print("leaving the call", flush=True)
-            subhi.leave()
-            await asyncio.wait([subhi.task])
+            jarvis.leave()
+            await asyncio.wait([jarvis.task])
     finally:
-        subhi.closed = True
+        jarvis.closed = True
         web.shutdown()
         web.server_close()
-        if subhi.busy():  # a second Ctrl+C, or it couldn't get ready: no goodbyes, but still no browser left behind
-            subhi.task.cancel()
-            await asyncio.wait([subhi.task])
-    if not subhi.ready:
+        if jarvis.busy():  # a second Ctrl+C, or it couldn't get ready: no goodbyes, but still no browser left behind
+            jarvis.task.cancel()
+            await asyncio.wait([jarvis.task])
+    if not jarvis.ready:
         sys.stdout.flush()
         os._exit(0)  # nothing can interrupt the thread that loads the voice, and Python would wait for it
 

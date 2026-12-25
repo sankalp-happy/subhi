@@ -1,4 +1,4 @@
-"""One POST to the real service brings Subhi into a fake two-way WebRTC call on localhost, where it is asked three things
+"""One POST to the real service brings Jarvis into a fake two-way WebRTC call on localhost, where it is asked three things
 aloud and one by typing, and then told to leave. Checks its answers are right and heard. Opens a browser window, takes under two minutes and costs
 about $0.002.
 
@@ -104,7 +104,7 @@ class Web(BaseHTTPRequestHandler):
 
 
 def caller(text):
-    """The other person on the call: the built-in Mac voice, so it cannot be mistaken for Subhi's."""
+    """The other person on the call: the built-in Mac voice, so it cannot be mistaken for Jarvis's."""
     with tempfile.NamedTemporaryFile(suffix=".wav") as f:
         subprocess.run(["say", "-v", "Rishi", "-o", f.name, "--file-format=WAVE",
                         "--data-format=LEI16@22050", "--", text], check=True)
@@ -131,9 +131,9 @@ async def until(check, seconds, what):
 async def whole():
     global PORT
     said, got, seen, quiet_at = [], [], [], 0
-    say, on_text = c.Call.say, brain.Subhi.on_text
+    say, on_text = c.Call.say, brain.Jarvis.on_text
 
-    async def listen_to_subhi(self, text):
+    async def listen_to_jarvis(self, text):
         nonlocal quiet_at
         left = await say(self, text)
         said.append(text)
@@ -154,10 +154,10 @@ async def whole():
             await asyncio.sleep(0.2)
 
     async def spoken():
-        """Subhi has said something, and has finished."""
-        await until(lambda: said and time.monotonic() > quiet_at + 1.5, 40, "Subhi to finish speaking")
+        """Jarvis has said something, and has finished."""
+        await until(lambda: said and time.monotonic() > quiet_at + 1.5, 40, "Jarvis to finish speaking")
 
-    c.Call.say, brain.Subhi.on_text = listen_to_subhi, listen_to_ears
+    c.Call.say, brain.Jarvis.on_text = listen_to_jarvis, listen_to_ears
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         PORT = s.getsockname()[1]
@@ -167,14 +167,14 @@ async def whole():
         "path": "~/projects/traceweave-harness", "adapter": "traceweave", "name": "TraceWeave"}}))
 
     service = asyncio.create_task(server.serve(PORT))
-    await until(lambda: server.Web.subhi and server.Web.subhi.ready or service.done(), 90, "the service to have its voice")
+    await until(lambda: server.Web.jarvis and server.Web.jarvis.ready or service.done(), 90, "the service to have its voice")
     assert not service.done(), service.result()
     c.SHOW_WORDS = True
     t0 = time.monotonic()
     code, reply = await asyncio.to_thread(ask, "POST", "/call", {"meet": "https://meet.google.com/abc-defg-hij", "repo": "traceweave"})
     assert code == 202 and time.monotonic() - t0 < 1, (code, reply)
     watching = asyncio.create_task(watch())
-    await until(lambda: seen and seen[-1][1]["status"] == "in_call", 30, "Subhi to be in the call")
+    await until(lambda: seen and seen[-1][1]["status"] == "in_call", 30, "Jarvis to be in the call")
     print(f"      from the request to being in the call: {seen[-1][0]:.1f} s", flush=True)
     await spoken()
     for clip in clips[:-1]:
@@ -188,7 +188,7 @@ async def whole():
     await spoken()
     lines = (await asyncio.to_thread(ask, "GET", "/call/lines"))[1]["lines"]
     Web.clips.put(clips[-1])
-    await until(lambda: seen[-1][1]["status"] == "ended", 25, "Subhi to leave")
+    await until(lambda: seen[-1][1]["status"] == "ended", 25, "Jarvis to leave")
     watching.cancel()
 
     answers, end = " ".join(said), seen[-1][1]
@@ -196,13 +196,13 @@ async def whole():
     assert re.search(r"78%|0\.78", answers), f"the wrong claim was not corrected: {answers!r}"
     assert "Let me check the code." in said, f"no Lookup for the third question: {answers!r}"
     assert "8765" in answers, f"the typed question was not answered: {answers!r}"
-    assert {line["who"] for line in lines} == {"heard", "asked", "subhi", "looked"}, lines
+    assert {line["who"] for line in lines} == {"heard", "asked", "jarvis", "looked"}, lines
     assert not (await asyncio.to_thread(ask, "GET", "/call/lines"))[1]["lines"], "what was said outlived the call"
     assert re.search(r"600|10 minutes|ten minutes", answers), f"the Lookup did not give the time limit: {answers!r}"
     heard = " ".join(got).lower()
-    assert "every call" in heard and re.search(r"78%|0\.78", heard) and "let me check" in heard, f"the caller did not hear Subhi's answers: {heard!r}"
+    assert "every call" in heard and re.search(r"78%|0\.78", heard) and "let me check" in heard, f"the caller did not hear Jarvis's answers: {heard!r}"
     assert [s["status"] for _, s in seen] == ["joining", "waiting_for_admission", "in_call", "ended"], seen
-    assert "asked Subhi to leave" in end["ended"] and end["questions"] >= 4 and end["cost"] > 0 and "error" not in end, end
+    assert "asked Jarvis to leave" in end["ended"] and end["questions"] >= 4 and end["cost"] > 0 and "error" not in end, end
     assert Web.left and not (c.PROFILE / "SingletonLock").is_symlink(), "it did not leave by the button, or left a browser open"
     service.cancel()
     await asyncio.wait([service])
@@ -247,9 +247,9 @@ async def joining():
         return list(dict.fromkeys(s["status"] for s in seen))
 
     async def in_call(**more):
-        """A new call that Subhi has just been let into, and its page."""
+        """A new call that Jarvis has just been let into, and its page."""
         stop, _, task = begin("ask", repo("A"), **more)
-        await until(lambda: any(s.startswith("Hi, I'm Subhi") for s in said), 15, "the greeting")
+        await until(lambda: any(s.startswith("Hi, I'm Jarvis") for s in said), 15, "the greeting")
         return stop, task, pages[-1]
 
     def heard():
@@ -305,7 +305,7 @@ async def joining():
     await asyncio.sleep(5)
     assert not said and seen[-1]["repo"]["status"] == "failed", said
     Web.clips.put(caller("Good morning"))
-    await until(lambda: "Hi, I'm Subhi. I couldn't open A." in said, 10, "a greeting after the first sound")
+    await until(lambda: "Hi, I'm Jarvis. I couldn't open A." in said, 10, "a greeting after the first sound")
     await pages[-1].page.close()
     assert "browser was closed" in (await task)["ended"]
     print("ok  first in the room, no repo, browser closed", flush=True)
@@ -323,7 +323,7 @@ async def joining():
             ("denied", "not_admitted", "turned down. Meet showed: Someone in the call denied"), ("guest", "signed_out", ""),
             ("landing", "signed_out", ""), ("nothing", "no_join_button", "a way to join"),
             ("cannot", "not_admitted", "Meet showed: You can't join this video call / Return to home screen"),
-            ("terms", "no_join_button", "I agree")):  # Subhi agrees to nothing by itself
+            ("terms", "no_join_button", "I agree")):  # Jarvis agrees to nothing by itself
         await refused(way, code, shown)
         print(f"ok  {way}: {code}", flush=True)
 
@@ -352,7 +352,7 @@ async def joining():
     brain.ask = model
     odd = SimpleNamespace(name="A", commit="abc", checking={}, brief=lambda: "", jargon=lambda most: [], tools=[], related=related)
     stop, _, task = begin("ask", lambda: odd, asked=asked)
-    await until(lambda: any(s.startswith("Hi, I'm Subhi") for s in said), 15, "the greeting")
+    await until(lambda: any(s.startswith("Hi, I'm Jarvis") for s in said), 15, "the greeting")
     for n, wrong in enumerate(("what is in the repo?", "what does the model say?"), 1):
         asked.put_nowait(wrong)
         await until(lambda: voiced.count(brain.SORRY) > n, 10, f"an apology after {wrong!r}")  # once to have it ready
@@ -391,7 +391,7 @@ async def joining():
         with suppress(c.Error):
             await call.page.goto("chrome://crash")
         if n < c.BACK:
-            await until(lambda: sum("dropped out" in s for s in said) > n, 20, "Subhi to be back")
+            await until(lambda: sum("dropped out" in s for s in said) > n, 20, "Jarvis to be back")
             print(f"    back in {time.monotonic() - crashed:.1f} s", flush=True)
             await says(("Good morning", "Nice garden")[n], ("morning", "garden")[n])
     end = (await task)["ended"]
@@ -402,7 +402,7 @@ async def joining():
     stop, task, call = await in_call()
     Web.clips = queue.Queue()
     await call.page.evaluate("out('You lost your network connection', true)")
-    await until(lambda: any("dropped out" in s for s in said), 25, "Subhi to be back")
+    await until(lambda: any("dropped out" in s for s in said), 25, "Jarvis to be back")
     await says("Good morning", "morning")
     assert len(Web.rejoined) == 1 and seen[-1]["status"] == "in_call", (Web.rejoined, seen[-1])
     stop.set()
@@ -425,10 +425,10 @@ async def joining():
             await call.page.goto("chrome://crash")
         end = (await asyncio.wait_for(task, 40))["ended"]
         c.join = really_join
-        assert end.startswith("Subhi lost its connection") and why in end and len(joins) == tries and len(said) == silent, (end, len(joins), said)
+        assert end.startswith("Jarvis lost its connection") and why in end and len(joins) == tries and len(said) == silent, (end, len(joins), said)
         print(f"ok  page crashed, then {way}{', offline' * offline}: {end}", flush=True)
 
-    # and the times when Subhi must not go back, whatever is offered
+    # and the times when Jarvis must not go back, whatever is offered
     for text, rejoin, why in (("You lost your network connection", False, "offered no way back"),
                               ("You've been removed from the meeting", True, "removed from the call"),
                               ("The meeting has ended", True, "The call ended"), ("You left the meeting", True, "The call ended")):
@@ -445,7 +445,7 @@ async def joining():
     print("PASS")
 
 
-for t, want in {"Subhi, hello": 1, "I think Subi is right": 1, "So B, how": 1, "so be it": 0, "So be it": 0, "sub header": 0}.items():
+for t, want in {"Jarvis, hello": 1, "I think Jervis is right": 1, "JARVIS": 1, "the service": 0, "Travis CI": 0, "JavaScript": 0, "a jar": 0}.items():
     assert bool(brain.NAME.search(t)) == bool(want), t
 DATA = Path(tempfile.mkdtemp())
 # Both ends are on this Mac, and some networks do not let it reach its own address.
@@ -459,10 +459,10 @@ try:
         asyncio.run(joining())
     else:
         clips = [caller(text) for text in (
-            "Subhi. [[slnc 1000]] How does the tracer record the ground truth?",
-            "Subhi, confirm that static analysis [[slnc 600]] got ninety percent recall.",
-            "Subhi, check the code and tell me how long a test run can take before it is cut off.",
-            "Subhi, leave.")]
+            "Jarvis. [[slnc 1000]] How does the tracer record the ground truth?",
+            "Jarvis, confirm that static analysis [[slnc 600]] got ninety percent recall.",
+            "Jarvis, check the code and tell me how long a test run can take before it is cut off.",
+            "Jarvis, leave.")]
         asyncio.run(whole())
 finally:
     shutil.rmtree(DATA, ignore_errors=True)

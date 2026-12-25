@@ -1,6 +1,6 @@
 # Only the language model is remote
 
-Subhi joins Google Meet through a browser we run ourselves, transcribes with macOS's on-device speech recognition and speaks with a voice generated on the Mac. Only the language model is an outside API (OpenRouter). We want to own the call without a meeting-bot vendor, and a 16 GB Mac can hear and speak quickly but cannot also run a good language model fast enough to start speaking within about one second.
+Jarvis joins Google Meet through a browser we run ourselves, transcribes with macOS's on-device speech recognition and speaks with a voice generated on the Mac. Only the language model is an outside API (OpenRouter). We want to own the call without a meeting-bot vendor, and a 16 GB Mac can hear and speak quickly but cannot also run a good language model fast enough to start speaking within about one second.
 
 ## Considered Options
 
@@ -10,6 +10,6 @@ Subhi joins Google Meet through a browser we run ourselves, transcribes with mac
 
 ## Consequences
 
-- We carry the risk of Meet's bot screening. Subhi joins openly under its own name and account and is admitted by the Host; we do not disguise it.
+- We carry the risk of Meet's bot screening. Jarvis joins openly under its own name and account and is admitted by the Host; we do not disguise it.
 - No call audio leaves the Mac, but transcript text does go to OpenRouter with each Address.
-- Subhi only runs on a recent macOS.
+- Jarvis only runs on a recent macOS.

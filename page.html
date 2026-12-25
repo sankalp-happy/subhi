@@ -5,14 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" id="tint" content="#14324a">
-<meta name="apple-mobile-web-app-title" content="Subhi">
+<meta name="apple-mobile-web-app-title" content="Jarvis">
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/icon.png">
 <link rel="apple-touch-icon" href="/icon.png">
-<title>Subhi</title>
+<title>Jarvis</title>
 <style>
 @font-face { font-family: Familjen; src: url(/font.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
-/* Subhi is the sun: low when it is free, higher as it joins, small and up when it is in the call. Its rings are sound.
+/* Jarvis is the sun: low when it is free, higher as it joins, small and up when it is in the call. Its rings are sound.
    --band is the sky, --land the strip the sun rises behind */
 :root {
   --ground: #f7f9fb; --ink: #10212f; --soft: #4c5f6e; --line: #d3dce3; --field: #fff; --edge: #7b8c99; --wrong: #a3281a;
@@ -100,13 +100,13 @@ h1:focus-visible { outline: 0; }  /* it is only where the focus goes on from */
 #lines li:first-child { margin-top: 0; }
 #lines .heard { color: var(--soft); }
 #lines .asked { font-weight: 600; }
-#lines .subhi { font-size: 1.4rem; line-height: 1.32; letter-spacing: -.01em; }
+#lines .jarvis { font-size: 1.4rem; line-height: 1.32; letter-spacing: -.01em; }
 #lines .looked { font-size: .95rem; color: var(--soft); }
-#lines .subhi b, #lines .looked b { font-weight: 600; line-height: 1.45; letter-spacing: 0; color: var(--ink); }
-#lines .subhi b::before, #lines .looked b::before { content: ""; display: inline-block; width: .7em; height: .7em; margin-right: .45em; border-radius: 50%; background: var(--sun); }
+#lines .jarvis b, #lines .looked b { font-weight: 600; line-height: 1.45; letter-spacing: 0; color: var(--ink); }
+#lines .jarvis b::before, #lines .looked b::before { content: ""; display: inline-block; width: .7em; height: .7em; margin-right: .45em; border-radius: 50%; background: var(--sun); }
 /* one person going on: say who only once, though a screen reader still hears it */
-.heard + .heard b, .asked + .asked b, .subhi + .subhi b, .looked + .subhi b, .subhi + .looked b, .looked + .looked b { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-#lines .heard + .heard, #lines .asked + .asked, #lines .subhi + .subhi, #lines .subhi + .looked, #lines .looked + .looked, #lines .looked + .subhi { margin-top: .35rem; }
+.heard + .heard b, .asked + .asked b, .jarvis + .jarvis b, .looked + .jarvis b, .jarvis + .looked b, .looked + .looked b { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#lines .heard + .heard, #lines .asked + .asked, #lines .jarvis + .jarvis, #lines .jarvis + .looked, #lines .looked + .looked, #lines .looked + .jarvis { margin-top: .35rem; }
 .live #dock { border-top: 1px solid var(--line); }
 #dock { padding-block: 1rem .6rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
 #ask div { display: flex; gap: .5rem; }
@@ -186,20 +186,20 @@ footer button { min-height: 2.75rem; }
 <body>
 <header><div id="sun" aria-hidden="true"></div><div class="wide">
   <div role="status">
-    <h1 id="state" tabindex="-1">Subhi</h1>
+    <h1 id="state" tabindex="-1">Jarvis</h1>
     <p id="about"></p>
   </div>
   <button id="leave" type="button" hidden>Leave</button>
   <p id="figures" class="figures" hidden><span id="minutes"></span><span id="questions"></span><span id="cost"></span></p>
 </div></header>
-<div id="offline" role="alert" hidden><p class="wide">Can't reach Subhi's service. Is the Mac awake, online and running it? Still trying.</p></div>
+<div id="offline" role="alert" hidden><p class="wide">Can't reach Jarvis's service. Is the Mac awake, online and running it? Still trying.</p></div>
 
 <main>
   <form id="pair" class="page wide" hidden>
     <div>
       <label for="code">6-digit code</label>
       <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="9" required aria-describedby="code-hint">
-      <p id="code-hint" class="hint">The Mac's terminal shows it when Subhi's service starts. A device that is already paired can make one with "Add a device".</p>
+      <p id="code-hint" class="hint">The Mac's terminal shows it when Jarvis's service starts. A device that is already paired can make one with "Add a device".</p>
     </div>
     <p class="said" role="alert"></p>
     <div><button class="main">Pair this device</button></div>
@@ -223,7 +223,7 @@ footer button { min-height: 2.75rem; }
       </div>
     </div>
     <p class="said" role="alert"></p>
-    <div><button class="main">Send Subhi</button></div>
+    <div><button class="main">Send Jarvis</button></div>
   </form>
 
   <section id="past" class="page wide" aria-labelledby="past-title" hidden>
@@ -233,20 +233,20 @@ footer button { min-height: 2.75rem; }
 
   <div id="call" class="wide" hidden>
     <section id="said" tabindex="0" aria-label="What is said on the call">
-      <p id="silence" class="hint">Nothing said yet. Say "Subhi" and a question, or type one.</p>
+      <p id="silence" class="hint">Nothing said yet. Say "Jarvis" and a question, or type one.</p>
       <ol id="lines"></ol>
     </section>
     <section id="how" aria-labelledby="how-title">
       <h2 id="how-title">What to say once it is in</h2>
       <dl>
-        <dt>"Subhi, how does it work?"</dt><dd>Its name and a question. Without its name, it stays quiet.</dd>
-        <dt>"Subhi, stop"</dt><dd>It stops talking and stays in the call.</dd>
-        <dt>"Subhi, leave"</dt><dd>It leaves the call.</dd>
+        <dt>"Jarvis, how does it work?"</dt><dd>Its name and a question. Without its name, it stays quiet.</dd>
+        <dt>"Jarvis, stop"</dt><dd>It stops talking and stays in the call.</dd>
+        <dt>"Jarvis, leave"</dt><dd>It leaves the call.</dd>
       </dl>
     </section>
     <div id="dock">
       <form id="ask">
-        <label for="text">Ask Subhi</label>
+        <label for="text">Ask Jarvis</label>
         <div><input id="text" maxlength="500" required autocomplete="off" enterkeyhint="send" aria-describedby="ask-said"><button class="main">Ask</button></div>
         <p id="ask-said" class="said hint" role="status"></p>
       </form>
@@ -276,8 +276,8 @@ const $ = id => document.getElementById(id);
 const show = (id, yes) => { $(id).hidden = !yes; };
 const put = (id, text) => { if ($(id).textContent !== text) $(id).textContent = text; };  // so that nothing is read out twice
 const LINK = "link";  // chosen to paste one. Saved names start with "saved:", so none can be mistaken for it
-const WHO = {heard: "On the call", asked: "To Subhi", subhi: "Subhi", looked: "Subhi"};
-const STATES = {idle: "Subhi is free", joining: "Joining", waiting_for_admission: "Let Subhi in", in_call: "In the call", ended: "Call over"};
+const WHO = {heard: "On the call", asked: "To Jarvis", jarvis: "Jarvis", looked: "Jarvis"};
+const STATES = {idle: "Jarvis is free", joining: "Joining", waiting_for_admission: "Let Jarvis in", in_call: "In the call", ended: "Call over"};
 let state, callId = null, last = 0, turn = 0, loaded = false, offered = "", past = "", following = true, at = 0, timer;
 
 async function api(method, path, body) {
@@ -291,7 +291,7 @@ async function api(method, path, body) {
   } catch {
     show("offline", true);
     loaded = false;  // it may be starting again, with other repos
-    throw Error("Can't reach Subhi's service.");
+    throw Error("Can't reach Jarvis's service.");
   }
   show("offline", false);
   if (r.status === 401 && token === localStorage.token) unpair("This device isn't paired any more. Enter a new code.");
@@ -312,9 +312,9 @@ function unpair(why = "") {
   document.body.classList.remove("live");
   for (const id of ["send", "past", "call", "leave", "figures", "foot", "new-code"]) show(id, false);
   show("pair", true);
-  put("state", "Subhi");
-  put("about", "Pair this device to send Subhi to a call.");
-  document.title = "Subhi";
+  put("state", "Jarvis");
+  put("about", "Pair this device to send Jarvis to a call.");
+  document.title = "Jarvis";
   tell($("pair"), why, true);
   $("code").focus();
   if (offered) {
@@ -354,8 +354,8 @@ function render(s) {
   if (focused !== document.body && !focused.getClientRects().length) $("state").focus();
 
   const failed = s.status === "ended" && s.error && s.error.code !== "repo_failed", waking = s.ready === false;
-  put("state", failed ? "Subhi isn't in the call" : s.status === "idle" && waking ? "Subhi is waking up" : s.message === "Subhi is leaving." ? "Leaving" : STATES[s.status]);
-  document.title = $("state").textContent + (s.status === "idle" ? "" : " \u2013 Subhi");
+  put("state", failed ? "Jarvis isn't in the call" : s.status === "idle" && waking ? "Jarvis is waking up" : s.message === "Jarvis is leaving." ? "Leaving" : STATES[s.status]);
+  document.title = $("state").textContent + (s.status === "idle" ? "" : " \u2013 Jarvis");
   const name = repo.name || "the project";
   let about = {reading: `Still reading ${name}`, ready: name + (repo.commit ? `, commit ${repo.commit}` : "")}[repo.status] || "";
   if (s.error) about = s.error.message + (repo.status === "ready" ? ` Answering about ${about}.` : "");
@@ -406,10 +406,10 @@ function addLines(lines) {
   while ($("lines").children.length > 200) $("lines").firstChild.remove();
   if (!lines.length) return;
   show("silence", false);
-  if (matchMedia("(prefers-reduced-motion: no-preference)").matches) {  // the rings go out: longer when Subhi speaks
+  if (matchMedia("(prefers-reduced-motion: no-preference)").matches) {  // the rings go out: longer when Jarvis speaks
     $("sun").animate({boxShadow: ["0 0 0 0 var(--ring), 0 0 0 0 var(--ring2)", "0 0 0 .3em var(--ring), 0 0 0 .7em var(--ring2)",
                                   "0 0 0 .16em var(--ring), 0 0 0 .4em var(--ring2)"]},
-                     {duration: 900, easing: "ease-out", iterations: lines.some(l => l.who === "subhi") ? 3 : 1});
+                     {duration: 900, easing: "ease-out", iterations: lines.some(l => l.who === "jarvis") ? 3 : 1});
   }
 }
 

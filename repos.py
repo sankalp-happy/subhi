@@ -14,7 +14,7 @@ HERE = Path(__file__).resolve().parent
 SAVED, LAST = HERE / "repos.json", HERE / "last_repo.json"
 HOSTS = ("github.com", "gitlab.com", "bitbucket.org", "codeberg.org")
 SECONDS, MEGABYTES = 60, 200    # the most one download may take, on the clock and on disk
-PREFIX = "subhi-repo-"          # each download gets a temp folder: owner (our process id), log, tree and repo/
+PREFIX = "jarvis-repo-"          # each download gets a temp folder: owner (our process id), log, tree and repo/
 ENV = {"PATH": os.environ.get("PATH", os.defpath), "LC_ALL": "C", "GIT_ALLOW_PROTOCOL": "https", "GIT_TERMINAL_PROMPT": "0",
        "GIT_ASKPASS": "/usr/bin/false", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null"}
 # With no settings loaded there is no LFS filter either, so LFS files stay as small pointers.

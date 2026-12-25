@@ -23,7 +23,7 @@ RELATED = 4500          # characters in Repo.related()
 INDEX_MAX = 1_500_000   # words, counted once per part, that Repo.related() can find, main code first: about 200 MB
 FILLER = set("a an and are as at be by can code do does for from function how in is it its of on or that the their "
              "this to use used uses using was we what when where which who why with you".split())
-TALK = FILLER | set("subhi check verify confirm tell explain right correct actually say please look question project repo".split())
+TALK = FILLER | set("jarvis check verify confirm tell explain right correct actually say please look question project repo".split())
 warnings.filterwarnings("ignore", category=SyntaxWarning)       # about the repo's code, not ours
 
 

@@ -1,4 +1,4 @@
-"""The service that brings Subhi into calls, with a stand-in for the call itself: free, offline, and nowhere near the real
+"""The service that brings Jarvis into calls, with a stand-in for the call itself: free, offline, and nowhere near the real
 .env, ledger, browser or repos. For the real thing see test_call.py."""
 import asyncio, atexit, contextlib, http.client, io, json, os, pty, re, shutil, signal, socket, subprocess, sys, tempfile
 import threading, time
@@ -36,7 +36,7 @@ async def attend(url, open_repo, on_status=None, stop=None, changes=None, budget
         if spec == "exit":
             raise SystemExit("secret detail")
         if spec == "refused":
-            raise call.CallError("not_admitted", "Nobody let Subhi into the call within 5 minutes.")
+            raise call.CallError("not_admitted", "Nobody let Jarvis into the call within 5 minutes.")
         on_status(ready_status(spec))
         on_line("heard", f"<i>Hello</i> from {spec}")
         if spec == "costly":
@@ -48,9 +48,9 @@ async def attend(url, open_repo, on_status=None, stop=None, changes=None, budget
             if not asked.empty():
                 on_line("asked", asked.get_nowait())
                 on_line("looked", "looked up search 'it'")
-                on_line("subhi", "It does.")
+                on_line("jarvis", "It does.")
             await asyncio.sleep(0.01)
-        return {"minutes": 1, "questions": 2, "cost": 0.01, "ended": "Subhi was told to leave."}
+        return {"minutes": 1, "questions": 2, "cost": 0.01, "ended": "Jarvis was told to leave."}
     finally:
         await asyncio.sleep(0.1)  # closing a browser takes a moment
         calls[-1].append("out")
@@ -189,7 +189,7 @@ def test_home_screen():
         expect(405, "POST", path, {}, code="not_allowed")
         expect(401, "POST", path, {}, token="x", code="unauthorized")
     manifest = json.loads(body)
-    assert manifest["name"] == "Subhi" and manifest["icons"][0]["src"] in server.FILES and manifest["start_url"] == "/"
+    assert manifest["name"] == "Jarvis" and manifest["icons"][0]["src"] in server.FILES and manifest["start_url"] == "/"
 
 
 def pair(code):
@@ -316,7 +316,7 @@ def test_browser():
         assert page.get_attribute("#tint", "content") == "#0f4a68"  # the sky in a call, in the dark
         page.fill("#text", "Does it work?")
         page.press("#text", "Enter")
-        page.wait_for_selector("#lines .subhi")
+        page.wait_for_selector("#lines .jarvis")
         assert "looked up search 'it'" in page.inner_text("#lines .looked")
         for long in "https://example.com/" + "a" * 300, *["More?"] * 8:
             expect(202, "POST", "/call/ask", {"text": long})
@@ -354,7 +354,7 @@ def test_browser():
         page.wait_for_selector("#about:has-text('two, commit')")
         page.click("#leave")
         page.wait_for_selector("#send:visible")
-        assert "Subhi was told to leave." in page.inner_text("#about") and not page.query_selector("#lines li")
+        assert "Jarvis was told to leave." in page.inner_text("#about") and not page.query_selector("#lines li")
         assert 1 <= page.locator("#calls li").count() <= 5 and "2 questions" in page.inner_text("#calls li:first-child")
         look(page)
         assert not wrong, wrong
@@ -379,7 +379,7 @@ def test_browser():
 
 def test_requests():
     reply = expect(200, "GET")
-    assert reply["status"] == "idle" and reply["ready"] is True and reply["message"] == "Subhi is free.", reply
+    assert reply["status"] == "idle" and reply["ready"] is True and reply["message"] == "Jarvis is free.", reply
     for path in ("/page.html", "/server.py", "/pair/", "/call/", "/call/lines/x", "/favicon.ico", "/%2e%2e/.env"):
         expect(404, "GET", path, code="not_found")
     expect(404, "GET", "/call/../.env", code="not_found")
@@ -427,7 +427,7 @@ def test_one_call():
     assert time.monotonic() - began < 1
     assert reply["status"] == "joining" and reply["meet"] == LINK and reply["repo"] == {
         "name": "traceweave", "commit": None, "status": "reading"}, reply
-    assert reply["message"] == "Subhi is joining, reading traceweave.", reply
+    assert reply["message"] == "Jarvis is joining, reading traceweave.", reply
     assert expect(200, "POST", body={"meet": LINK})["status"] == "joining"
     expect(409, "POST", body={"meet": OTHER}, code="busy")
     reply = until("in_call")
@@ -437,10 +437,10 @@ def test_one_call():
     assert reply["repo"] == {"name": "click", "commit": None, "status": "reading"}, reply
     time.sleep(0.1)
     assert ask("GET")[1]["repo"]["status"] == "ready"
-    assert expect(202, "DELETE")["message"] == "Subhi is leaving."
+    assert expect(202, "DELETE")["message"] == "Jarvis is leaving."
     expect(409, "POST", body={"meet": LINK}, code="leaving")
     reply = until("ended")
-    assert reply["ended"] == "Subhi was told to leave." and reply["cost"] == 0.01 and reply["meet"] == LINK, reply
+    assert reply["ended"] == "Jarvis was told to leave." and reply["cost"] == 0.01 and reply["meet"] == LINK, reply
     assert calls == [["in", LINK, "traceweave", "main", 1.0, "out"]], calls
 
 
@@ -466,7 +466,7 @@ def test_failures():
         expect(202, "POST", body={"meet": LINK, "repo": spec})
         reply = until("ended")
         assert reply["error"]["code"] == code and "secret" not in json.dumps(reply), reply
-    assert reply["message"] == "Nobody let Subhi into the call within 5 minutes."
+    assert reply["message"] == "Nobody let Jarvis into the call within 5 minutes."
     expect(202, "POST", body={"meet": LINK, "repo": "fine"})  # ready for the next, and the old error is gone
     assert "error" not in until("in_call")
     ask("DELETE")
@@ -551,7 +551,7 @@ def test_settings():
 
 
 def test_profile():
-    """A second Subhi, or a browser left open, must be noticed. On a folder of its own, not the real profile."""
+    """A second Jarvis, or a browser left open, must be noticed. On a folder of its own, not the real profile."""
     folder = DATA / "profile"
     with call.only_one(folder):
         try:
@@ -596,7 +596,7 @@ def test_stopping():
             out, _ = p.communicate(timeout=10)
         finally:
             p.kill()
-        assert p.returncode == 0 and "leaving the call" in out and "Subhi was told to leave." in out, (p.returncode, out)
+        assert p.returncode == 0 and "leaving the call" in out and "Jarvis was told to leave." in out, (p.returncode, out)
         assert TOKEN not in out and TOKEN[:9] not in out, "a token was printed"
         assert "pair" not in out and not re.search(r"(?<!\d)\d{6}(?!\d)", out), "a code was printed, and not to a terminal"
 

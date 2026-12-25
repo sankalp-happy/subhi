@@ -1,4 +1,4 @@
-"""Subhi's voice: Kokoro, running on the Mac."""
+"""Jarvis's voice: Kokoro, running on the Mac."""
 import asyncio, contextlib, io, logging, os, re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -13,7 +13,7 @@ try:
     SPEED = float(brain.setting("SUBHI_SPEED", 1))
 except ValueError:
     raise SystemExit("SUBHI_SPEED in .env must be a number, like 1.15") from None
-SAY_AS = {"Subhi": "sˈʊbi", "async": "ˈAsɪŋk", "AWS": "ˌAdˌʌbᵊljuːˈɛs"}  # words Kokoro gets wrong, as phonemes
+SAY_AS = {"Jarvis": "sˈʊbi", "async": "ˈAsɪŋk", "AWS": "ˌAdˌʌbᵊljuːˈɛs"}  # words Kokoro gets wrong, as phonemes
 # The same, spelled the way they sound. Whole words in any case, so nothing here may be an ordinary English word
 SOUNDS = {"py": "pie", "pypi": "pie P I", "pytest": "pie test", "json": "jason", "jsonl": "jason L", "yaml": "yammel",
           "yml": "yammel", "toml": "tommel", "readme": "read me", "sqlite": "sequel light", "str": "string", "src": "source",

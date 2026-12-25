@@ -1,4 +1,4 @@
-"""Does code sound right when Subhi reads it aloud?
+"""Does code sound right when Jarvis reads it aloud?
 python test_voice.py          checks the words only: instant, nothing to install but numpy and httpx
 python test_voice.py voice    also speaks each line and has the Mac write down what it heard, about a minute.
                               Nothing is played. Needs the voice, macOS 26 and swiftc"""
@@ -60,7 +60,7 @@ She paid $5.50, up 3-4% since 25/12/2026...and more.
 GitHub, OpenAI, TraceWeave, an iPhone, eBay and McDonald's.
 Well - yes -- no; wait...what? A 24/7 read/write job over TCP/IP: 1,500 of them.
 In the 1990s, 90s music; a well-known, state-of-the-art idea (John's), with a Ph.D.
-Subhi says it's 0.78, or 78%, of the Q&A.
+Jarvis says it's 0.78, or 78%, of the Q&A.
 It dropped to -5 degrees. "Is that so?" No.5 did it!""".splitlines()
 
 
@@ -79,7 +79,7 @@ def heard(exe, pcm):
     x = np.convolve(x, np.sinc(k * 0.6) * np.hamming(97) * 0.6, "same")  # nothing above 7.2 kHz, so that 24 kHz fits into 16
     x = np.concatenate([np.zeros(8000), np.interp(np.arange(0, len(x), 1.5), np.arange(len(x)), x), np.zeros(12000)])
     x = np.clip(x + np.random.default_rng(1).normal(0, 20, len(x)), -32768, 32767).astype("<i2")
-    out = subprocess.run([exe, "Subhi", "no-hints"], input=x.tobytes(), stdout=subprocess.PIPE, check=True).stdout
+    out = subprocess.run([exe, "Jarvis", "no-hints"], input=x.tobytes(), stdout=subprocess.PIPE, check=True).stdout
     text = " ".join(json.loads(line)["text"] for line in out.splitlines()).lower().replace("%", " percent")
     return " ".join(re.sub(r"[^a-z0-9]", " ", text).split())
 

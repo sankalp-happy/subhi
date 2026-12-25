@@ -1,13 +1,13 @@
-// Runs in the page before Meet does. Gives Meet Subhi's voice as the microphone and copies out the sound
+// Runs in the page before Meet does. Gives Meet Jarvis's voice as the microphone and copies out the sound
 // of the call instead of playing it. The Mac's real microphone is never opened.
 (() => {
-  if (!navigator.mediaDevices || window.__subhi) return;
+  if (!navigator.mediaDevices || window.__jarvis) return;
   const PC = window.RTCPeerConnection, { connect, disconnect } = AudioNode.prototype;
   const srcObject = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "srcObject");
   let out, mouth, ear, mix, next = 0;
   const playing = new Set(), calls = [], sources = new Map(), mine = new Set(), speakers = new WeakMap();
 
-  // ---- Subhi's voice, as Meet's microphone
+  // ---- Jarvis's voice, as Meet's microphone
   const voice = () => {
     if (!mouth) { out = new AudioContext({ sampleRate: 48000 }); mouth = out.createMediaStreamDestination(); }
     const track = mouth.stream.getAudioTracks()[0].clone(); // Meet stops tracks it is done with
@@ -15,11 +15,11 @@
     return track;
   };
   MediaDevices.prototype.getUserMedia = async (c = {}) => {
-    if (!c.audio) throw new DOMException("Subhi has no camera", "NotFoundError");
+    if (!c.audio) throw new DOMException("Jarvis has no camera", "NotFoundError");
     return new MediaStream([voice()]);
   };
 
-  // ---- the call's sound, to Subhi
+  // ---- the call's sound, to Jarvis
   const hear = (track, from) => {
     if (sources.has(track.id) || mine.has(track.id)) return;
     if (!ear) {
@@ -34,7 +34,7 @@
           s.meter.getFloatTimeDomainData(s.wave);
           s.peak = s.wave.reduce((m, x) => Math.max(m, Math.abs(x)), s.peak);
         }
-        window.__subhiHear(btoa(String.fromCharCode(...b)));
+        window.__jarvisHear(btoa(String.fromCharCode(...b)));
       };
       connect.call(mix, tap);
       connect.call(tap, ear.destination);
@@ -96,8 +96,8 @@
     },
   });
 
-  window.__subhi = {
-    async report() { // where the sound stops, for when Subhi hears nothing
+  window.__jarvis = {
+    async report() { // where the sound stops, for when Jarvis hears nothing
       const received = [];
       for (const pc of calls) (await pc.getStats()).forEach((s) => s.type === "inbound-rtp" && s.kind === "audio" &&
         received.push(s.bytesReceived));

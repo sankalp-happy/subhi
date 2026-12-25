@@ -13,15 +13,15 @@ VOICES = ["Rishi", "Tara", "Aman", "Samantha", "Daniel"]
 HINTS = ["PyCG", "TraceWeave", "Kokoro", "toolz", "Playwright", "Pyright", "Switchboard", "MiniLM", "open_repo", "build_ears",
          "httpx", "Jedi", "combiner", "spent_this_month", "call", "run", "answer", "start"]
 SAID = [  # (what is said, the project words in it)
-    ("Subhi, what does Pie C G do?", ["PyCG"]),
-    ("Subhi, how does TraceWeave use click and toolz?", ["TraceWeave", "toolz"]),
-    ("Subhi, what does the function open repo do?", ["open repo"]),
-    ("Subhi, which model does Switchboard use for embeddings, is it Mini L M?", ["Switchboard", "MiniLM"]),
-    ("Subhi, does the test use Playwright or Pyright?", ["Playwright", "Pyright"]),
+    ("Jarvis, what does Pie C G do?", ["PyCG"]),
+    ("Jarvis, how does TraceWeave use click and toolz?", ["TraceWeave", "toolz"]),
+    ("Jarvis, what does the function open repo do?", ["open repo"]),
+    ("Jarvis, which model does Switchboard use for embeddings, is it Mini L M?", ["Switchboard", "MiniLM"]),
+    ("Jarvis, does the test use Playwright or Pyright?", ["Playwright", "Pyright"]),
     ("We could swap Kokoro for another voice.", ["Kokoro"]),
     ("Does build ears use httpx?", ["build ears", "httpx"]),
-    ("Subhi", []), ("Hey Subhi", []), ("Subhi, stop.", []),
-    ("To be", []), ("So we", []), ("So be it.", []),
+    ("Jarvis", []), ("Hey Jarvis", []), ("Jarvis, stop.", []),
+    ("JavaScript is fine for this.", []), ("The service is down again.", []), ("Travis runs the tests.", []),
     ("The tools we bought last year are in the garage.", []),
     ("Could you play the right side of the video again?", []),
     ("We have to trace what we've spent this month.", []),
@@ -49,7 +49,7 @@ def hiss(x):
 
 class Ears:
     def __init__(self, exe, hints):
-        self.p = subprocess.Popen([exe, "Subhi", hints], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.p = subprocess.Popen([exe, "Jarvis", hints], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.lines = []
         self.reader = threading.Thread(target=self.read)
         self.reader.start()
@@ -72,11 +72,12 @@ class Ears:
         self.feed(np.concatenate([hiss(np.zeros(RATE // 5)), x]), speed)
         end = time.monotonic()
         self.feed(hiss(np.zeros(RATE)), speed)
-        while len(self.lines) == n and time.monotonic() < end + 6:  # a busy Mac can be slow
+        # Until a line comes after the end: "Jarvis," often gets one of its own before that. A busy Mac can be slow
+        while not (self.lines[n:] and self.lines[-1][0] > end) and time.monotonic() < end + 6:
             time.sleep(0.02)
         time.sleep(0.35)  # there may be a second line
         got = self.lines[n:]
-        name = any(brain.NAME.search(t) for _, r in got for t in [r["text"], *r["guesses"]])
+        name = any(brain.named(r["text"], r["guesses"]) for _, r in got)
         return " ".join(r["text"] for _, r in got), name, (got[-1][0] - end) * 1000 if got else None
 
     def close(self):
@@ -113,7 +114,7 @@ def main():
         file = tmp / "later"
         ears = Ears(exe, file)
         ears.feed(hiss(np.zeros(3 * RATE)), 1)
-        weave = clips[1]  # Rishi's TraceWeave
+        weave = clips[VOICES.index("Samantha") * len(SAID) + 1]  # her TraceWeave
         texts = []
         for content in (None, "TraceWeave\n", ""):
             if content is not None:
@@ -131,21 +132,20 @@ def main():
             words += sum(has(w, text) for w in want)
             extra = [h for h in HINTS[:13] if has(h.replace("_", " "), text) and h.replace("_", " ") not in want]
             wrong += len(extra)
-            name += named and "Subhi" in said
-            alarms += named and "Subhi" not in said
-            if "-v" in sys.argv or extra or named != ("Subhi" in said):
+            name += named and "Jarvis" in said
+            alarms += named and "Jarvis" not in said
+            if "-v" in sys.argv or extra or named != ("Jarvis" in said):
                 print(f"  {voice}: {said!r} -> {text!r}")
         score[label] = words, wrong, name, alarms
-        total = sum(len(c[2]) for c in cases), sum("Subhi" in c[1] for c in cases)
+        total = sum(len(c[2]) for c in cases), sum("Jarvis" in c[1] for c in cases)
         print(f"{label:16}{f'{words}/{total[0]}':>14}{wrong:>16}{f'{name}/{total[1]}':>13}{alarms:>14}")
         assert code == 0, "ears failed"
     print(f"median {statistics.median(waits):.0f} ms from the end of the speech to the line, 300 of it the pause")
     print("hints file missing, there, emptied:", texts)
 
-    # ears.swift from before it took hints caught the name 28 times with 1 false alarm on these clips, and 18 words. The
-    # transcribers vary a little from run to run: the name was caught 26 to 30 times, with 1 or 2 alarms.
+    # The transcribers vary a little from run to run. On these clips the name was caught 40 times of 40, with no false alarm.
     bad = [f"{label}: the name was caught {name} times, {alarms} false alarms"
-           for label, (_, _, name, alarms) in score.items() if name < 25 or alarms > 2]
+           for label, (_, _, name, alarms) in score.items() if name < 37 or alarms > 1]
     before, after = score["without hints"], score["with hints"]
     if after[0] < 40 or after[0] < before[0] + 20 or after[1] > 2:
         bad.append("hints don't help enough, or put in words that weren't said")

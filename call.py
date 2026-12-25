@@ -1,9 +1,9 @@
-"""Subhi in a Google Meet call: say its name and ask it about the repo it was given.
+"""Jarvis in a Google Meet call: say its name and ask it about the repo it was given.
 
-  python call.py signin                 open Subhi's browser so you can sign in to its Google account
+  python call.py signin                 open Jarvis's browser so you can sign in to its Google account
   python call.py https://meet.google.com/abc-defg-hij [--repo NAME_OR_LINK]
 
-Without --repo it reads the last one it was given. To call Subhi from another device, see server.py."""
+Without --repo it reads the last one it was given. To call Jarvis from another device, see server.py."""
 import argparse, asyncio, base64, difflib, fcntl, functools, json, os, re, signal, subprocess, sys, tempfile, time, traceback
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -18,13 +18,13 @@ from playwright.sync_api import sync_playwright
 import brain, repos, voice
 
 HERE = Path(__file__).resolve().parent
-PROFILE = HERE / "profile"  # holds Subhi's Google session: treat it like a password
+PROFILE = HERE / "profile"  # holds Jarvis's Google session: treat it like a password
 MEET = "https://meet.google.com"  # test_call.py puts its own page here. Nothing in a request can
 MAX_MINUTES = 60
-MAX_SILENCE = 5  # minutes without a sound before Subhi leaves, for when everyone else has gone
-FIRST_WAIT = 15  # the same, before anyone has made a sound: Subhi may be early
-JOIN_WAIT, ADMIT_WAIT = 45, 300  # seconds for Meet to show its join button, and for someone to let Subhi in
-BACK, BREATH = 2, 10  # times that Subhi goes back into a call it lost by accident, and seconds before the second try
+MAX_SILENCE = 5  # minutes without a sound before Jarvis leaves, for when everyone else has gone
+FIRST_WAIT = 15  # the same, before anyone has made a sound: Jarvis may be early
+JOIN_WAIT, ADMIT_WAIT = 45, 300  # seconds for Meet to show its join button, and for someone to let Jarvis in
+BACK, BREATH = 2, 10  # times that Jarvis goes back into a call it lost by accident, and seconds before the second try
 EARS = 4  # transcribers for one call: the first, and those that take over when one dies
 HINTS = 50  # words from the repo that the transcriber is told to expect
 SHOW_WORDS = True  # print what is said on the call
@@ -73,21 +73,21 @@ async def get_ready():
 
 @contextmanager
 def only_one(profile):
-    """Keep the browser profile to ourselves. Two browsers on it would fight over Subhi's Google session."""
+    """Keep the browser profile to ourselves. Two browsers on it would fight over Jarvis's Google session."""
     profile.mkdir(mode=0o700, exist_ok=True)
     folder = os.open(profile, os.O_RDONLY)
     try:
         try:
             fcntl.flock(folder, fcntl.LOCK_EX | fcntl.LOCK_NB)  # gone when this process is, however it ends
         except BlockingIOError:
-            raise CallError("crashed", "Subhi is already running on the Mac, started some other way. "
+            raise CallError("crashed", "Jarvis is already running on the Mac, started some other way. "
                                        "End that call, or close its sign-in window, then try again.") from None
         theirs = profile / "SingletonLock"  # Chromium's own lock, a link to "computer-pid"
         if theirs.is_symlink():
             pid = os.readlink(theirs).rpartition("-")[2]
             if pid.isdigit() and str(profile) in subprocess.run(["ps", "-ww", "-o", "command=", "-p", pid],
                                                                 capture_output=True, text=True).stdout:
-                raise CallError("crashed", "Subhi's browser is still open on the Mac from before. "
+                raise CallError("crashed", "Jarvis's browser is still open on the Mac from before. "
                                            "Quit it (Cmd+Q), then try again.")
             theirs.unlink(missing_ok=True)  # its browser has ended, but Chromium would balk if the Mac's name has changed since
         yield
@@ -96,7 +96,7 @@ def only_one(profile):
 
 
 class Call:
-    """A browser page whose microphone is Subhi and whose incoming audio is transcribed."""
+    """A browser page whose microphone is Jarvis and whose incoming audio is transcribed."""
     # not --mute-audio: in a visible window it also silences the call audio we receive
     ARGS = ["--autoplay-policy=no-user-gesture-required"]
 
@@ -107,7 +107,7 @@ class Call:
         self.talk_until, self.told = 0, ""
         self.page, self.closing, self.deaf, self.crashed = None, [], False, False
         self.unheard = deque(maxlen=470)  # the last 30 s of sound, less what has been transcribed
-        self.folder = tempfile.TemporaryDirectory(prefix="subhi-words-")  # deleted with this object
+        self.folder = tempfile.TemporaryDirectory(prefix="jarvis-words-")  # deleted with this object
         self.hints = Path(self.folder.name, "hints")
 
     def expect(self, words):
@@ -129,13 +129,13 @@ class Call:
         self.closing.append(self.pw.stop)  # this also ends the browser, if closing it below didn't
         ctx = self.ctx = await self.pw.chromium.launch_persistent_context(
             PROFILE, channel="chromium", headless=False, locale="en-US", args=self.ARGS, timeout=60_000,
-            handle_sigint=False, handle_sigterm=False)  # Ctrl+C is ours to handle, so that Subhi can leave first
+            handle_sigint=False, handle_sigterm=False)  # Ctrl+C is ours to handle, so that Jarvis can leave first
         self.closing.append(ctx.close)
         self.exe = build_ears()
         await self._start_ears()
         self.reader = asyncio.create_task(self._read())
         self.closing.append(self._deafen)
-        await ctx.expose_function("__subhiHear", self._hear)
+        await ctx.expose_function("__jarvisHear", self._hear)
         await ctx.add_init_script(path=HERE / "hook.js")
         self._use(ctx.pages[0] if ctx.pages else await ctx.new_page())
 
@@ -159,7 +159,7 @@ class Call:
 
     async def _start_ears(self):
         self.ears = await asyncio.create_subprocess_exec(
-            self.exe, "Subhi", self.hints, stdin=subprocess.PIPE, stdout=subprocess.PIPE, start_new_session=True)
+            self.exe, "Jarvis", self.hints, stdin=subprocess.PIPE, stdout=subprocess.PIPE, start_new_session=True)
         for pcm in self.unheard:
             self.ears.stdin.write(pcm)
         self.unheard.clear()  # so that sound which makes it crash is tried only once more
@@ -198,7 +198,7 @@ class Call:
                 while len(self.unheard) > 5:  # 0.3 s, for a next sentence that has begun already
                     self.unheard.popleft()
                 if not self.deaf:
-                    await self.on_text(r["text"], any(brain.NAME.search(t) for t in [r["text"], *r["guesses"]]))
+                    await self.on_text(r["text"], brain.named(r["text"], r["guesses"]))
             if self.deaf or not left:
                 return
             log(f"  (the transcriber ended with {await self.ears.wait()}: starting it again)")
@@ -210,16 +210,16 @@ class Call:
     async def hush(self):
         self.talk_until = 0
         try:
-            await self.page.evaluate("window.__subhi.stop()")
+            await self.page.evaluate("window.__jarvis.stop()")
         except Error:
-            pass  # the page has gone, and Subhi's voice with it
+            pass  # the page has gone, and Jarvis's voice with it
 
     async def say(self, text):
         """Returns the seconds of speech still to play. A sentence that can't be said is skipped: the rest still counts."""
         self.on_say(text)
         try:
             pcm, rate = await voice.speech(text)
-            left = await self.page.evaluate("([b, r]) => window.__subhi.play(b, r)", [base64.b64encode(pcm).decode(), rate])
+            left = await self.page.evaluate("([b, r]) => window.__jarvis.play(b, r)", [base64.b64encode(pcm).decode(), rate])
         except Exception as e:
             log(f"  (couldn't say a sentence: {type(e).__name__})")
             return self.talking_for()
@@ -228,7 +228,7 @@ class Call:
 
     async def tell(self, text):
         """Say something that isn't an answer."""
-        words("Subhi:", text)
+        words("Jarvis:", text)
         self.told = text
         await self.say(text)
 
@@ -272,7 +272,7 @@ class Call:
             return ""
 
     async def whereabouts(self):
-        """"in" the call, "lost" if an accident took Subhi out and it may go back, or else why the call is over."""
+        """"in" the call, "lost" if an accident took Jarvis out and it may go back, or else why the call is over."""
         try:
             if await self.button(LEAVE).count():
                 return "in"
@@ -283,20 +283,20 @@ class Call:
                     return "in"
                 text = await self.page.evaluate("document.body.innerText")
                 if REMOVED.search(text):
-                    return "Subhi was removed from the call."
+                    return "Jarvis was removed from the call."
                 if OVER.search(text) or not LOST.search(text):
                     words(f"  (Meet showed: {await self.screen()})")
                     return "The call ended."
                 if await self.there(self.button(REJOIN)):
                     return "lost"
                 if time.monotonic() > deadline:
-                    return "Subhi lost its connection to the call, and Meet offered no way back in."
+                    return "Jarvis lost its connection to the call, and Meet offered no way back in."
         except Error:
             pass  # crashed or closed, or just moving on: then the next look will tell
         return "lost" if self.crashed else "in"
 
     async def part(self):
-        """Leave by the button, so that Subhi doesn't linger in the call as a ghost."""
+        """Leave by the button, so that Jarvis doesn't linger in the call as a ghost."""
         with suppress(Error):
             if await self.button(LEAVE).is_visible() and await self.press(self.button(LEAVE)):
                 await asyncio.sleep(1)
@@ -304,7 +304,7 @@ class Call:
 
 # Meet's own words, as far as they are known. Its page changes, so a failure also says what was on the screen.
 LEAVE = re.compile(r"leave call", re.I)
-JOIN = re.compile(r"^(ask to join|join now|join anyway|switch here)$", re.I)  # the last if Meet thinks Subhi never left
+JOIN = re.compile(r"^(ask to join|join now|join anyway|switch here)$", re.I)  # the last if Meet thinks Jarvis never left
 REJOIN = re.compile(r"^rejoin$", re.I)
 POP_UP = re.compile(r"^(got it|dismiss|not now|no thanks)$", re.I)
 MICROPHONE = re.compile(r"turn on microphone", re.I)
@@ -316,11 +316,11 @@ LOST = re.compile(r"lost (your|the) (network |internet )?connection|connection (
 SCREEN = """() => [...new Set([...document.querySelectorAll("h1, h2, [role=heading], [role=alert], [role=dialog], button")]
     .filter((e) => e.checkVisibility()).flatMap((e) => e.innerText.split("\\n")).map((s) => s.trim())
     .filter((s) => /^[A-Z]/.test(s)))]"""  # the names of Meet's icons are text too, in small letters
-SIGNED_OUT = "Subhi is signed out of its Google account. On the Mac, run: ./subhi signin"
+SIGNED_OUT = "Jarvis is signed out of its Google account. On the Mac, run: ./jarvis signin"
 
 
 async def join(call, url, on_waiting):
-    """Into the call, or back into it. Returns whether someone had to let Subhi in."""
+    """Into the call, or back into it. Returns whether someone had to let Jarvis in."""
     page, there = call.page, call.there
 
     async def failed(code, message):
@@ -353,14 +353,14 @@ async def join(call, url, on_waiting):
         if await there(guest):
             raise await failed("signed_out", SIGNED_OUT)
         if await there(refused):
-            raise await failed("not_admitted", "Meet doesn't let Subhi into this call.")
+            raise await failed("not_admitted", "Meet doesn't let Jarvis into this call.")
         if time.monotonic() > deadline:
             sign_in = re.compile(r"^sign in$", re.I)
             if page.url.startswith("https://accounts.google.com/") or await there(
                     page.get_by_role("link", name=sign_in).or_(page.get_by_role("button", name=sign_in))):
                 raise await failed("signed_out", SIGNED_OUT)
             raise await failed("no_join_button", "Meet didn't show a way to join. Check that the link is right and the call "
-                                                 "is open to Subhi's account.")
+                                                 "is open to Jarvis's account.")
         await asyncio.sleep(0.25)
     asked = False
     if not await there(leave):  # "Rejoin" may lead straight back in
@@ -373,19 +373,19 @@ async def join(call, url, on_waiting):
         asked = "ask" in label.lower()
         if asked:
             on_waiting()
-            log("waiting for you to admit Subhi (up to 5 minutes)")
+            log("waiting for you to admit Jarvis (up to 5 minutes)")
     deadline = time.monotonic() + ADMIT_WAIT
     while not await there(leave):
         await call.put_away()
         if await there(denied):
-            raise await failed("not_admitted", "Subhi's request to join was turned down.")
+            raise await failed("not_admitted", "Jarvis's request to join was turned down.")
         if await there(refused):
-            raise await failed("not_admitted", "Meet didn't let Subhi into the call.")
+            raise await failed("not_admitted", "Meet didn't let Jarvis into the call.")
         if time.monotonic() > deadline:
-            raise await failed("not_admitted", "Nobody let Subhi into the call within 5 minutes.")
+            raise await failed("not_admitted", "Nobody let Jarvis into the call within 5 minutes.")
         await asyncio.sleep(0.25)
     if await there(call.button(MICROPHONE)) and not await call.press(call.button(MICROPHONE)):
-        log("  (couldn't turn on Subhi's microphone in Meet: nobody may hear it)")
+        log("  (couldn't turn on Jarvis's microphone in Meet: nobody may hear it)")
     return asked
 
 
@@ -409,17 +409,17 @@ def close_when_open(opening):
 
 async def attend(url, open_repo, on_status=None, stop=None, changes=None, budget=None, on_line=None, asked=None):
     """Join the call and stay until it is over. Returns {"minutes", "questions", "cost", "ended"}, or raises CallError.
-    open_repo() returns the Repo; it runs in a thread while Subhi joins. on_status(status) gets a new dict at every change.
-    stop: an asyncio.Event that makes Subhi leave. changes: an asyncio.Queue; put another open_repo in it to change repo.
-    budget: dollars this call may cost. on_line(who, text) gets each line as it is said; who is "heard", "asked", "subhi" or "looked".
-    asked: an asyncio.Queue; a question put in it is answered aloud, as if someone had asked Subhi."""
+    open_repo() returns the Repo; it runs in a thread while Jarvis joins. on_status(status) gets a new dict at every change.
+    stop: an asyncio.Event that makes Jarvis leave. changes: an asyncio.Queue; put another open_repo in it to change repo.
+    budget: dollars this call may cost. on_line(who, text) gets each line as it is said; who is "heard", "asked", "jarvis" or "looked".
+    asked: an asyncio.Queue; a question put in it is answered aloud, as if someone had asked Jarvis."""
     stop, changes = stop or asyncio.Event(), changes or asyncio.Queue()
-    ended, arrived, greeted, typing = "Subhi was told to leave.", None, asyncio.Event(), []
-    backs, checked = 0, None  # times Subhi went back into the call, and the last answer looked at for mistakes
+    ended, arrived, greeted, typing = "Jarvis was told to leave.", None, asyncio.Event(), []
+    backs, checked = 0, None  # times Jarvis went back into the call, and the last answer looked at for mistakes
     state = {"status": "joining", "minutes": 0, "questions": 0, "cost": 0, "error": None}
 
     def show(**news):
-        state.update(news, questions=subhi.answered, cost=subhi.spent)
+        state.update(news, questions=jarvis.answered, cost=jarvis.spent)
         if arrived:
             state["minutes"] = round((time.monotonic() - arrived) / 60, 1)
         if on_status:
@@ -436,13 +436,13 @@ async def attend(url, open_repo, on_status=None, stop=None, changes=None, budget
 
     async def pass_on(text, named, typed=False):
         try:
-            await subhi.on_text(text, named, typed)
+            await jarvis.on_text(text, named, typed)
         except Exception:  # no reason to stop listening
             traceback.print_exc()
 
     def on_say(text):
         if on_line and text != brain.OPENER:
-            on_line("subhi", text)
+            on_line("jarvis", text)
 
     def on_look(text):
         words(f"  ({text})")
@@ -451,21 +451,21 @@ async def attend(url, open_repo, on_status=None, stop=None, changes=None, budget
 
     async def typed():
         while asked:
-            text = f"Subhi, {await asked.get()}"
+            text = f"Jarvis, {await asked.get()}"
             words("typed:", text)
             if on_line:
                 on_line("asked", text)
             await pass_on(text, True, typed=True)
 
     async def own_up():
-        """The Subhi class says sorry when the model fails or is slow. This is for any other mistake while answering."""
+        """The Jarvis class says sorry when the model fails or is slow. This is for any other mistake while answering."""
         nonlocal checked
-        task = subhi.task
+        task = jarvis.task
         if task and task.done() and task is not checked:
             checked = task
             if not task.cancelled() and task.exception():
                 traceback.print_exception(task.exception())
-                subhi.question = ""
+                jarvis.question = ""
                 await call.tell(brain.SORRY)
 
     async def goodbye(text):
@@ -474,15 +474,15 @@ async def attend(url, open_repo, on_status=None, stop=None, changes=None, budget
 
     async def leave():
         nonlocal ended
-        ended = "Someone on the call asked Subhi to leave."
+        ended = "Someone on the call asked Jarvis to leave."
         asyncio.get_running_loop().call_later(call.talking_for() + 0.5, stop.set)  # not mid-goodbye
 
     async def follow_repos():
         opener = open_repo
         while True:
             show(repo={"name": None, "commit": None, "status": "reading"}, error=None)
-            opening, old, repo, wrong = DESK.submit(opener), subhi.repo, None, ""
-            subhi.unready = brain.READING
+            opening, old, repo, wrong = DESK.submit(opener), jarvis.repo, None, ""
+            jarvis.unready = brain.READING
             try:
                 repo = await asyncio.wrap_future(opening)
                 await asyncio.to_thread(repo.brief)  # so that the first question doesn't wait for it
@@ -504,21 +504,21 @@ async def attend(url, open_repo, on_status=None, stop=None, changes=None, budget
                     continue
                 log(f"repo: {wrong}")
                 wrong += f" I'll stay with {old.name}." if old else ""
-                subhi.unready = wrong
+                jarvis.unready = wrong
             else:
-                subhi.repo = repo
+                jarvis.repo = repo
                 call.expect(words_of_repo)
                 log(f"repo: {repo.name} {repo.commit}")
-            now = subhi.repo
+            now = jarvis.repo
             show(repo={"name": now and now.name, "commit": now and now.commit, "status": "ready" if now else "failed"},
                  error={"code": "repo_failed", "message": wrong} if wrong else None)
             try:
                 with suppress(Exception):  # it is voiced when needed instead
                     for text in (repo.checking.values() if repo else ()):
                         await voice.prepare(text)
-                pending = subhi.task and not subhi.task.done()
+                pending = jarvis.task and not jarvis.task.done()
                 if old and repo and pending:
-                    await asyncio.wait([subhi.task])  # it may still be answering from the old one
+                    await asyncio.wait([jarvis.task])  # it may still be answering from the old one
                 if not greeted.is_set():
                     pass  # the greeting will tell
                 elif wrong:
@@ -538,13 +538,13 @@ async def attend(url, open_repo, on_status=None, stop=None, changes=None, budget
         except Error:
             if not call.crashed:
                 raise
-            raise CallError("crashed", "Meet's page crashed while Subhi was joining. Try again.") from None
+            raise CallError("crashed", "Meet's page crashed while Jarvis was joining. Try again.") from None
 
     async def go_back():
-        """Into the same call after an accident. Returns None, or why Subhi isn't there."""
+        """Into the same call after an accident. Returns None, or why Jarvis isn't there."""
         nonlocal backs
         why = f"It had already gone back in {BACK} times."
-        await subhi.drop()  # the rest of an answer makes no sense after a gap
+        await jarvis.drop()  # the rest of an answer makes no sense after a gap
         while backs < BACK:
             backs += 1
             log("lost the call: going back in")
@@ -565,7 +565,7 @@ async def attend(url, open_repo, on_status=None, stop=None, changes=None, budget
             if greeted.is_set():
                 await call.tell("Sorry, I dropped out for a moment. If you asked me something, please ask again.")
             return None
-        return f"Subhi lost its connection to the call. {why}"
+        return f"Jarvis lost its connection to the call. {why}"
 
     async def stay():
         """Returns why the call is over."""
@@ -580,17 +580,17 @@ async def attend(url, open_repo, on_status=None, stop=None, changes=None, budget
         for tick in range(MAX_MINUTES * 60):
             show()
             spoken = call.seconds_loud - before
-            # If someone let Subhi in, they are there to be greeted. Otherwise wait for a sound, and then a pause.
+            # If someone let Jarvis in, they are there to be greeted. Otherwise wait for a sound, and then a pause.
             if not greeted.is_set() and (let_in or spoken > 10 or spoken and call.quiet_for() > 1):
                 greeted.set()
-                if let_in or not subhi.task:  # already asked something: answering is greeting enough
-                    failed = state["error"] and not subhi.repo
-                    await call.tell(f"Hi, I'm Subhi. {subhi.unready}" if failed else brain.greeting(subhi.repo))
+                if let_in or not jarvis.task:  # already asked something: answering is greeting enough
+                    failed = state["error"] and not jarvis.repo
+                    await call.tell(f"Hi, I'm Jarvis. {jarvis.unready}" if failed else brain.greeting(jarvis.repo))
             if tick % 60 == 0:
                 await brain.warm(http)
             await asyncio.sleep(1)
             if call.page.is_closed():
-                return "Subhi's browser was closed."
+                return "Jarvis's browser was closed."
             if call.crashed or tick % 5 == 4:
                 now = await call.whereabouts()
                 over = await go_back() if now == "lost" else None if now == "in" else now
@@ -599,7 +599,7 @@ async def attend(url, open_repo, on_status=None, stop=None, changes=None, budget
             if tick % 20 == 19 and call.seconds_loud < 1:
                 with suppress(Error):
                     log(f"only silence so far ({call.seconds:.0f} s received)",
-                        await call.page.evaluate("window.__subhi.report()"))
+                        await call.page.evaluate("window.__jarvis.report()"))
             await own_up()
             for needed in reading, *typing:
                 if needed.done():
@@ -607,11 +607,11 @@ async def attend(url, open_repo, on_status=None, stop=None, changes=None, budget
             if call.reader.done():
                 log(f"  (no more transcribers: {call.reader.exception() or f'{EARS} have died'})")
                 await goodbye("Sorry, I can't hear the call any more, so I have to leave. Bye!")
-                raise CallError("crashed", "Subhi stopped hearing the call, so it left.")
-            if budget is not None and subhi.spent >= budget:
-                if subhi.task:
-                    await asyncio.wait([subhi.task], timeout=15)
-                show(error={"code": "budget_reached", "message": "Subhi left because this month's budget is used up."})
+                raise CallError("crashed", "Jarvis stopped hearing the call, so it left.")
+            if budget is not None and jarvis.spent >= budget:
+                if jarvis.task:
+                    await asyncio.wait([jarvis.task], timeout=15)
+                show(error={"code": "budget_reached", "message": "Jarvis left because this month's budget is used up."})
                 await goodbye("I've used up this month's budget, so I have to leave now. Bye!")
                 return "This month's budget was used up."
             limit = MAX_SILENCE if call.seconds_loud > before else FIRST_WAIT
@@ -619,7 +619,7 @@ async def attend(url, open_repo, on_status=None, stop=None, changes=None, budget
                 return f"Nobody spoke for {limit} minutes."
             if time.monotonic() - arrived > MAX_MINUTES * 60:
                 break
-        return f"Subhi leaves after {MAX_MINUTES} minutes."
+        return f"Jarvis leaves after {MAX_MINUTES} minutes."
 
     async def stay_or_closed():
         try:
@@ -627,16 +627,16 @@ async def attend(url, open_repo, on_status=None, stop=None, changes=None, budget
         except Error:
             if not call.page.is_closed():
                 raise
-            return "Subhi's browser was closed."
+            return "Jarvis's browser was closed."
 
     call = Call(on_text, on_say)
     with only_one(PROFILE):
         async with brain.client() as http:
-            subhi = brain.Subhi(http, call.say, call.hush, call.quiet_for, words, leave=leave, on_look=on_look)
+            jarvis = brain.Jarvis(http, call.say, call.hush, call.quiet_for, words, leave=leave, on_look=on_look)
             reading = asyncio.create_task(follow_repos())
             try:
                 if not voice.loaded():
-                    log("loading Subhi's voice")
+                    log("loading Jarvis's voice")
                 await unless(stop, get_ready())
                 if not stop.is_set():
                     async with call:
@@ -647,22 +647,22 @@ async def attend(url, open_repo, on_status=None, stop=None, changes=None, budget
                                 task.cancel()
                             show()
                             call.deaf = True  # what is still being transcribed must not start another answer
-                            await subhi.drop()
+                            await jarvis.drop()
                             await call.part()
                     log(f"left the call: received {call.seconds:.0f} s of audio, {call.seconds_loud:.0f} s of it sound")
             finally:
                 arrived = None  # the time it takes to clean up doesn't count
                 reading.cancel()
                 await asyncio.gather(reading, return_exceptions=True)
-                if subhi.repo:
-                    closing = asyncio.wrap_future(DESK.submit(repos.close_repo, subhi.repo))
+                if jarvis.repo:
+                    closing = asyncio.wrap_future(DESK.submit(repos.close_repo, jarvis.repo))
                     await asyncio.gather(closing, return_exceptions=True)
                 show(status="ended")
     return {k: state[k] for k in ("minutes", "questions", "cost")} | {"ended": ended}
 
 
 def signin():
-    print("Sign in to Subhi's Google account, then quit that browser (Cmd+Q).")
+    print("Sign in to Jarvis's Google account, then quit that browser (Cmd+Q).")
     with sync_playwright() as p:
         browser = p.chromium.executable_path
     with only_one(PROFILE):

@@ -1,14 +1,14 @@
-"""Subhi, an AI that answers questions about a repo in your Google Meet calls.
+"""Jarvis, an AI that answers questions about a repo in your Google Meet calls.
 
-  ./subhi setup                    get everything ready. Safe to run again
-  ./subhi                          start the service, and open its page
-  ./subhi check                    see what works and what doesn't
-  ./subhi ask [REPO] [QUESTION]    try it without a call. --aloud to hear it
-  ./subhi add FOLDER [NAME]        save one of your own repos
-  ./subhi list                     show the saved ones
-  ./subhi remove NAME              forget one. Its folder stays as it is
-  ./subhi call LINK [REPO]         join a call without the service
-  ./subhi signin                   sign in to Subhi's Google account
+  ./jarvis setup                    get everything ready. Safe to run again
+  ./jarvis                          start the service, and open its page
+  ./jarvis check                    see what works and what doesn't
+  ./jarvis ask [REPO] [QUESTION]    try it without a call. --aloud to hear it
+  ./jarvis add FOLDER [NAME]        save one of your own repos
+  ./jarvis list                     show the saved ones
+  ./jarvis remove NAME              forget one. Its folder stays as it is
+  ./jarvis call LINK [REPO]         join a call without the service
+  ./jarvis signin                   sign in to Jarvis's Google account
 
 REPO is a saved name or a link to a public repo. Left out, it is the last one used."""
 import asyncio, getpass, json, os, platform, shutil, signal, sqlite3, subprocess, sys, tempfile, time, wave, webbrowser
@@ -19,7 +19,7 @@ try:
 
     import brain, call, lookup, repos, server, voice
 except ModuleNotFoundError as e:  # setup was stopped halfway
-    sys.exit(f"Part of Subhi is missing ({e.name}). Run: ./subhi setup")
+    sys.exit(f"Part of Jarvis is missing ({e.name}). Run: ./jarvis setup")
 
 
 def env_line(name, value):
@@ -54,7 +54,7 @@ def mac():
 def model():
     """AssertionError: something for the Host to put right. ConnectionError: it may work in a minute."""
     ours = brain.SERVER == brain.OPENROUTER
-    assert brain.key().isascii(), "The key in .env has characters that no key has. Run: ./subhi setup"
+    assert brain.key().isascii(), "The key in .env has characters that no key has. Run: ./jarvis setup"
     try:
         reply = httpx.get(f"{brain.SERVER}/{'key' if ours else 'models'}", timeout=10,
                           headers={"Authorization": f"Bearer {brain.key()}"})
@@ -62,7 +62,7 @@ def model():
         raise ConnectionError("Can't reach OpenRouter. Check the internet connection." if ours else
                               f"Can't reach a model at {brain.SERVER}. Start it, or correct SUBHI_MODEL_URL in .env.") from None
     assert reply.status_code not in (401, 403), (
-        "OpenRouter doesn't accept the key in .env. To give another, run: ./subhi setup" if ours else
+        "OpenRouter doesn't accept the key in .env. To give another, run: ./jarvis setup" if ours else
         f"{brain.SERVER} wants a key. Put it in .env as SUBHI_MODEL_KEY=...")
     if reply.status_code != 200:
         raise ConnectionError(f"{brain.SERVER} answered with error {reply.status_code}. Try again in a minute.")
@@ -75,7 +75,7 @@ def model():
 
 def speaking():
     t = time.monotonic()
-    asyncio.run(voice.speech("Hi, I'm Subhi."))
+    asyncio.run(voice.speech("Hi, I'm Jarvis."))
     took = time.monotonic() - t
     t = time.monotonic()
     asyncio.run(voice.speech("I can answer questions about your project."))
@@ -86,31 +86,31 @@ def hearing():
     exe = call.build_ears()
     with tempfile.TemporaryDirectory() as folder:
         clip = f"{folder}/clip.wav"
-        subprocess.run(["say", "-o", clip, "--data-format=LEI16@16000", "Subhi, can you hear me?"], check=True)
+        subprocess.run(["say", "-o", clip, "--data-format=LEI16@16000", "Jarvis, can you hear me?"], check=True)
         with wave.open(clip) as f:
             sound = f.readframes(f.getnframes()) + bytes(32000)
-    lines = subprocess.run([exe, "Subhi"], input=sound, capture_output=True, timeout=60).stdout.splitlines()
+    lines = subprocess.run([exe, "Jarvis"], input=sound, capture_output=True, timeout=60).stdout.splitlines()
     heard = [json.loads(line) for line in lines]
-    assert any(brain.NAME.search(t) for h in heard for t in [h["text"], *h["guesses"]]), (
-        f"the Mac's own voice asked for Subhi, but what arrived was {[h['text'] for h in heard]}")
+    assert any(brain.named(h["text"], h["guesses"]) for h in heard), (
+        f"the Mac's own voice asked for Jarvis, but what arrived was {[h['text'] for h in heard]}")
     return "caught its name in a test sentence"
 
 
 def browser():
     with call.sync_playwright() as p:
-        assert Path(p.chromium.executable_path).exists(), "Subhi's browser is missing. Run: ./subhi setup"
+        assert Path(p.chromium.executable_path).exists(), "Jarvis's browser is missing. Run: ./jarvis setup"
     return "installed"
 
 
 def account():
-    assert signed_in(), "Subhi isn't signed in to Google. Run: ./subhi signin"
+    assert signed_in(), "Jarvis isn't signed in to Google. Run: ./jarvis signin"
     return "signed in"
 
 
 def saved_repos():
     names = repos.saved()
     if not names:
-        return "none saved yet, so only links to public ones. Save your own with: ./subhi add FOLDER"
+        return "none saved yet, so only links to public ones. Save your own with: ./jarvis add FOLDER"
     for name in names:
         repos.close_repo(repos._open(name, None)[0])
     return ", ".join(names)
@@ -120,10 +120,10 @@ def service():
     try:
         page = httpx.get(f"http://127.0.0.1:{server.PORT}/", timeout=2).text
     except httpx.ConnectError:
-        return "not running. Start it with: ./subhi"
+        return "not running. Start it with: ./jarvis"
     except httpx.HTTPError:
         page = ""
-    assert "<title>Subhi" in page, (f"Port {server.PORT} is taken by another program, or by a Subhi that is still starting. "
+    assert "<title>Jarvis" in page, (f"Port {server.PORT} is taken by another program, or by a Jarvis that is still starting. "
                                     f"See which with: lsof -i :{server.PORT}")
     return f"running, at http://127.0.0.1:{server.PORT}"
 
@@ -136,7 +136,7 @@ def phone():
     address = next((w for w in said.split() if w.startswith("https://")), None)
     if address and str(server.PORT) in said:
         return f"open {address}"
-    return "Tailscale is there, but not sharing Subhi yet. See docs/phone.md"
+    return "Tailscale is there, but not sharing Jarvis yet. See docs/phone.md"
 
 
 def known(e):
@@ -144,7 +144,7 @@ def known(e):
     if isinstance(e, subprocess.CalledProcessError) and e.cmd[0] == "swiftc":
         return "Apple's compiler couldn't build ears.swift. Update the Command Line Tools in System Settings, Software Update."
     if type(e).__module__.startswith("huggingface_hub"):
-        return "Can't get Subhi's voice. Check the internet connection, and SUBHI_VOICE in .env if you have set it."
+        return "Can't get Jarvis's voice. Check the internet connection, and SUBHI_VOICE in .env if you have set it."
 
 
 def plain(e):
@@ -170,7 +170,7 @@ def check():
 
 def ask_for_key():
     """Until OpenRouter accepts one, or Return is pressed: check() then says what is wrong."""
-    print("\nSubhi thinks with a model on OpenRouter. Make a key at https://openrouter.ai/keys, and give it a small limit.")
+    print("\nJarvis thinks with a model on OpenRouter. Make a key at https://openrouter.ai/keys, and give it a small limit.")
     while value := getpass.getpass("Paste the key (it stays hidden, and goes into .env), or press Return to skip: ").strip():
         env_line("OPENROUTER_KEY", value)
         if key_works():
@@ -192,13 +192,13 @@ def setup():
     if brain.SERVER == brain.OPENROUTER and not (brain.setting("OPENROUTER_KEY") and key_works()):
         ask_for_key()
     if not signed_in():
-        print("\nSubhi needs a Google account of its own to join calls. "
+        print("\nJarvis needs a Google account of its own to join calls. "
               "A browser opens now: sign in there, then quit it with Cmd+Q.")
         input("Press Return when ready. ")
         call.signin()
     print("\nchecking everything. The first time, this downloads the voice (about 400 MB)")
     fine = check()
-    print("\nReady. Start with: ./subhi" if fine else "\nFix what is marked WRONG, then run ./subhi setup again.")
+    print("\nReady. Start with: ./jarvis" if fine else "\nFix what is marked WRONG, then run ./jarvis setup again.")
     return fine
 
 
@@ -216,7 +216,7 @@ def add(folder, name=None):
         sys.exit(f"{repo.name} is already saved. Give another name after the folder.")
     entries = json.loads(repos.SAVED.read_text()) if repos.SAVED.exists() else {}
     save(entries | {repo.name: str(path)})
-    print(f"Saved {repo.name}: {len(repo.readable)} files Subhi can read.")
+    print(f"Saved {repo.name}: {len(repo.readable)} files Jarvis can read.")
 
 
 def save(entries):
@@ -227,12 +227,12 @@ def show_saved():
     for name, entry in repos._load().items():
         print(f"{name:20} {entry.get('path')}")
     if not repos.saved():
-        print("None saved yet. Save one with: ./subhi add FOLDER")
+        print("None saved yet. Save one with: ./jarvis add FOLDER")
 
 
 def remove(name):
     if name not in repos.saved():
-        sys.exit(f"No repo is saved as {name}. See the names with: ./subhi list")
+        sys.exit(f"No repo is saved as {name}. See the names with: ./jarvis list")
     entries = json.loads(repos.SAVED.read_text())
     del entries[name]
     save(entries)
@@ -248,7 +248,7 @@ async def play(text):
 
 
 async def ask(spec, question, aloud):
-    """The same Subhi as in a call, typed to. Without a question it goes on until an empty line."""
+    """The same Jarvis as in a call, typed to. Without a question it goes on until an empty line."""
     if aloud:
         await voice.prepare(brain.OPENER)  # any trouble with the voice shows now, not halfway through an answer
     repo = await asyncio.to_thread(repos.open_repo, spec)
@@ -273,19 +273,19 @@ async def ask(spec, question, aloud):
 
     try:
         async with brain.client() as http:
-            subhi = brain.Subhi(http, speak, hush, lambda: 99, log, repo)
+            jarvis = brain.Jarvis(http, speak, hush, lambda: 99, log, repo)
             print(f"{repo.name} {repo.commit}" + ("" if question else ". Ask away; an empty line ends it."))
             while text := question or input("\n> ").strip():
                 begun, wrong, asked = 0, "", time.monotonic()
-                await subhi.on_text(f"Subhi, {text}", True, typed=True)
-                if subhi.task:
-                    await subhi.task
+                await jarvis.on_text(f"Jarvis, {text}", True, typed=True)
+                if jarvis.task:
+                    await jarvis.task
                 print("" if begun else "(silent)")
                 if wrong:
                     print(wrong)
                 if question:
                     break
-            print(f"${subhi.spent:.4f}")
+            print(f"${jarvis.spent:.4f}")
             return not (question and wrong)
     except EOFError:
         print()
@@ -304,7 +304,7 @@ def need(*parts):
 def start():
     [found] = need(service)
     if found.startswith("running"):
-        sys.exit(f"Subhi is already {found}. Open that, or stop it with Ctrl+C in its own terminal.")
+        sys.exit(f"Jarvis is already {found}. Open that, or stop it with Ctrl+C in its own terminal.")
     try:
         model()
     except AssertionError as e:
@@ -345,16 +345,16 @@ def main(command="start", *args):
         if len(args) == 1 and " " in args[0] and args[0] not in repos.saved():
             args = [None, *args]  # a question about the last repo
         if len(args) > 2:
-            sys.exit('Put the question in quotes: ./subhi ask REPO "what is this?"')
+            sys.exit('Put the question in quotes: ./jarvis ask REPO "what is this?"')
         need(model)
         return asyncio.run(ask(*args, *[None] * (2 - len(args)), aloud))
     elif command not in COMMANDS:
-        sys.exit(f'Subhi has no command "{command}". See them all with: ./subhi help')
+        sys.exit(f'Jarvis has no command "{command}". See them all with: ./jarvis help')
     else:
         run, fewest, most = COMMANDS[command]
         if not fewest <= len(args) <= most:
             typed = "" if command == "start" else command
-            usage = next(line for line in __doc__.splitlines() if line.startswith(f"  ./subhi {typed} "))
+            usage = next(line for line in __doc__.splitlines() if line.startswith(f"  ./jarvis {typed} "))
             sys.exit(f"Use it like this:\n{usage}")
         return run(*args)
 
@@ -372,4 +372,4 @@ if __name__ == "__main__":
         if os.environ.get("DEBUG"):
             raise
         sys.exit(known(e) or f"Something went wrong: {plain(e)}\n"
-                 "Find the broken part with ./subhi check, or put DEBUG=1 in front for details.")
+                 "Find the broken part with ./jarvis check, or put DEBUG=1 in front for details.")

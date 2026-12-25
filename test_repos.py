@@ -33,7 +33,7 @@ def stand_in(path, name=None, adapter=None):
 
 
 repos.lookup.Repo = stand_in
-downloads = lambda: list(TMP.glob("subhi-repo-*"))
+downloads = lambda: list(TMP.glob("jarvis-repo-*"))
 
 
 def fails(run, *words):
@@ -140,11 +140,11 @@ def test_saved():
     before = sorted(mine.rglob("*"))
     repos.close_repo(repos.open_repo("mine"))
     repos.close_repo(None)
-    (TMP / "subhi-repo-imposter/repo").mkdir(parents=True)      # the right name, but not downloaded by this process
-    for path in (mine, mine / ".git", mine.parent, TMP / "subhi-repo-imposter/repo"):
+    (TMP / "jarvis-repo-imposter/repo").mkdir(parents=True)      # the right name, but not downloaded by this process
+    for path in (mine, mine / ".git", mine.parent, TMP / "jarvis-repo-imposter/repo"):
         repos.close_repo(stand_in(path))
-    assert sorted(mine.rglob("*")) == before and (TMP / "subhi-repo-imposter/repo").exists()
-    shutil.rmtree(TMP / "subhi-repo-imposter")
+    assert sorted(mine.rglob("*")) == before and (TMP / "jarvis-repo-imposter/repo").exists()
+    shutil.rmtree(TMP / "jarvis-repo-imposter")
 
 
 def test_download():
@@ -277,15 +277,15 @@ def test_leftovers():
     ended.wait()
     (SCRATCH / "keep").mkdir()
     (SCRATCH / "keep/owner").write_text(str(ended.pid))
-    for name, owner in {"subhi-repo-ended": ended.pid, "subhi-repo-running": os.getpid(), "subhi-repo-odd": "x", "other": ended.pid}.items():
+    for name, owner in {"jarvis-repo-ended": ended.pid, "jarvis-repo-running": os.getpid(), "jarvis-repo-odd": "x", "other": ended.pid}.items():
         (TMP / name / "repo").mkdir(parents=True)
         (TMP / name / "owner").write_text(str(owner))
-    (TMP / "subhi-repo-unmarked").mkdir()
-    (TMP / "subhi-repo-link").symlink_to(SCRATCH / "keep")
+    (TMP / "jarvis-repo-unmarked").mkdir()
+    (TMP / "jarvis-repo-link").symlink_to(SCRATCH / "keep")
     repos._sweep()
-    assert sorted(p.name for p in TMP.iterdir()) == ["other", "subhi-repo-link", "subhi-repo-odd", "subhi-repo-running", "subhi-repo-unmarked"]
+    assert sorted(p.name for p in TMP.iterdir()) == ["jarvis-repo-link", "jarvis-repo-odd", "jarvis-repo-running", "jarvis-repo-unmarked", "other"]
     assert (SCRATCH / "keep/owner").exists()
-    (TMP / "subhi-repo-link").unlink()
+    (TMP / "jarvis-repo-link").unlink()
     for p in list(TMP.iterdir()):
         shutil.rmtree(p)
 

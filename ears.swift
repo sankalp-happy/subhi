@@ -11,7 +11,7 @@ import AVFoundation
 import Speech
 
 let step = 800  // 50 ms
-let pause = 6, preroll = 5  // steps; the preroll keeps soft starts like the "S" of "Subhi"
+let pause = 6, preroll = 5  // steps; the preroll keeps soft starts like the "J" of "Jarvis"
 let early = 3  // steps of quiet after which transcribing starts
 let longest = 20 * 30  // steps; cut a monologue after 30 s
 // ponytail: fixed loudness threshold; use Speech's SpeechDetector if noisy calls keep it open
@@ -20,8 +20,8 @@ let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, cha
 
 typealias Line = (text: String, guesses: [String])
 
-// SpeechTranscriber writes the better sentence but turns a lone "Subhi" into "So be". DictationTranscriber accepts
-// hints. Together they caught the name in 30 of 30 synthetic clips; SpeechTranscriber alone, 18.
+// SpeechTranscriber writes the better sentence but can turn a lone "Jarvis" into "Jada" in a noisy call. DictationTranscriber
+// accepts hints. Together they caught the name in 44 of 48 noisy synthetic clips; SpeechTranscriber alone, 35.
 // Getting them ready takes 0.08 s, or 0.25 s with 100 hints, so it is done before the piece is there.
 func prepare(_ name: String, _ hints: [String]) async throws -> @Sendable ([Int16]) async throws -> Line {
   let speech = SpeechTranscriber(locale: Locale(identifier: "en_IN"), transcriptionOptions: [], reportingOptions: [], attributeOptions: [])
@@ -111,7 +111,7 @@ func repair(_ text: String, _ parts: [[String]], _ hints: [String]) -> String {
     let guess = parts.flatMap { part in split(part.first { !places(of: want, in: split($0)).isEmpty } ?? part[0]) }
     let longer = hints.map { letters($0) }.filter { $0.count > want.count }.flatMap { places(of: $0, in: guess) }
     for at in places(of: want, in: guess).reversed() {
-      if longer.contains(where: { $0.contains(at.lowerBound) && $0.contains(at.upperBound) }) { continue }  // "Subhi model" is one
+      if longer.contains(where: { $0.contains(at.lowerBound) && $0.contains(at.upperBound) }) { continue }  // "Jarvis model" is one
       let said = words.map { letters($0) }
       let start = guess[..<at.lowerBound].joined().count
       let there = align(Array(said.joined()), Array(guess.joined())).places[start..<start + want.count]
@@ -120,7 +120,7 @@ func repair(_ text: String, _ parts: [[String]], _ hints: [String]) -> String {
         if 2 * (min(n + w.count, there.last! + 1) - max(n, there.first!)) >= w.count { hit.append(i) }
         n += w.count
       }
-      // A neighbour that both heard is not part of the hint: "So B, is it" and "Subhi is it".
+      // A neighbour that both heard is not part of the hint: "Jar, is it" and "Jarvis is it".
       if hit.count > 1, at.upperBound + 1 < guess.count, said[hit.last!] == guess[at.upperBound + 1] { hit.removeLast() }
       if hit.count > 1, at.lowerBound > 0, said[hit.first!] == guess[at.lowerBound - 1] { hit.removeFirst() }
       guard let first = hit.first, let last = hit.last else { continue }
