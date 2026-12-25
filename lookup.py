@@ -565,17 +565,20 @@ class Repo:
                 start = end
         return parts, where
 
-    def related(self, question):
-        """The parts of the repo that share the most telling words with the question (BM25), or "" if none do. Never raises."""
+    def related(self, question, before=""):
+        """The parts of the repo that share the most telling words with the question (BM25), or "" if none do. Never raises.
+        before: what was last asked, for a question like "how does it do that?"."""
         try:
-            return self.rank(question[:1000], RELATED)
+            words = [w for w in re.findall(r"[^\W_]+", question[:1000]) if w.lower() not in TALK]
+            if len(words) < 3:
+                words += [w for w in re.findall(r"[^\W_]+", before[:300]) if w.lower() not in TALK]
+            return self.rank(words, RELATED)
         except Exception as e:
             print(f"  (the quick search failed: {e!r})", flush=True)
             return ""
 
-    def rank(self, question, room):
+    def rank(self, words, room):
         parts, where = self.index
-        words = [w for w in re.findall(r"[^\W_]+", question) if w.lower() not in TALK]
         asked = Counter(set(t for w in words for t in terms(w)))
         for a, b in zip(words, words[1:]):      # "trace weave" was TraceWeave
             asked.update(t for t in terms(a + b) if t in where)
@@ -753,6 +756,25 @@ class Repo:
             return cut(self.overview, BRIEF, "")
         except Exception as e:
             return f"The repo's overview could not be made ({type(e).__name__}). Use search."
+
+    def jargon(self, most=50):
+        """The repo's name and the words in it that no dictionary has, most used first, for the transcriber to expect."""
+        try:
+            english = {w.strip().lower() for w in open("/usr/share/dict/words")}    # comes with macOS
+        except OSError:
+            return [self.name]
+        count = Counter()
+        for f in self.files():
+            if f.kind < 3:
+                text = plain(f.text) if f.kind == 1 else " ".join(f.names[:500])
+                count.update(dict.fromkeys(re.findall(r"(?<![\w'’])[A-Za-z][A-Za-z0-9]{2,20}(?![\w'’])", text), 1 + 3 * f.path.lower().startswith("readme")))
+        out = {self.name.lower(): self.name}
+        for word, _ in count.most_common():
+            w = word.lower()
+            forms = {w, re.sub(r"ies$", "y", w), *(w.removesuffix(e) + more for e in ("s", "es", "d", "ed", "r", "er", "ing", "n") for more in ("", "e"))}
+            if len(out) < most and not forms & english:
+                out.setdefault(w, word)
+        return list(out.values())
 
     def look_up(self, name, args):
         """Run one Lookup. Always returns text of at most CAP characters, and never raises."""

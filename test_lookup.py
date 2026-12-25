@@ -364,6 +364,7 @@ with tempfile.TemporaryDirectory() as tmp:
     has(found.related("Subhi, how does it open a connection?"), r"^\[net/retry\.py, lines 4 to 6: openConnection\]\ndef openConnection")
     lacks(found.related("Subhi, how does it open a connection?"), "colour", "rows")
     lacks(found.related("what is the service token?"), "zq8X")
+    has(found.related("Subhi, how does it do that?", '"Subhi, does it open connections?" You answered: "Yes."'), "def openConnection")
     assert found.related("Subhi, what about it?") == "" == found.related("")
     (tmp / "found/net/retry.py").write_text("def openConnection(host):\n    return None\n")
     assert found.related("Subhi, how does it open a connection?") == ""      # changed since, so left to a Lookup

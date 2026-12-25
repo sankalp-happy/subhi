@@ -9,7 +9,7 @@
   ./subhi signin                   sign in to Subhi's Google account
 
 REPO is a saved name or a link to a public repo. Left out, it is the last one used."""
-import asyncio, getpass, json, os, platform, shutil, sqlite3, subprocess, sys, tempfile, time, wave
+import asyncio, getpass, json, os, platform, shutil, sqlite3, subprocess, sys, tempfile, time, wave, webbrowser
 from pathlib import Path
 
 import httpx
@@ -207,7 +207,7 @@ async def ask(spec, question, aloud):
 def main(command="start", *args):
     aloud, args = "--aloud" in args, [a for a in args if a != "--aloud"]
     if command == "start" and not args:
-        asyncio.run(server.serve())
+        asyncio.run(server.serve(show=webbrowser.open))
     elif command == "setup" and not args:
         return setup()
     elif command == "check" and not args:

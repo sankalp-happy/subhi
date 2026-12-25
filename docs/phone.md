@@ -6,14 +6,9 @@ Not tried on a real phone yet (25 December 2026). Names of buttons may differ sl
 
 ## 1. Once, on the Mac
 
-1. Start the service and leave it running:
-
-   ```bash
-   .venv/bin/python server.py
-   ```
-
+1. Start Subhi and leave it running: `./subhi`
 2. Install [Tailscale](https://tailscale.com/docs/install/mac) (the "Standalone" version it recommends) and sign in.
-3. Share the service with your own devices. The first time, it sends you to a page to turn on HTTPS:
+3. Share Subhi with your own devices. The first time, this sends you to a page to turn on HTTPS:
 
    ```bash
    tailscale serve --bg http://127.0.0.1:8787
@@ -21,54 +16,28 @@ Not tried on a real phone yet (25 December 2026). Names of buttons may differ sl
 
    If `tailscale` isn't found, use `/Applications/Tailscale.app/Contents/MacOS/Tailscale` instead.
 
-4. See your address, which looks like `https://your-mac.something.ts.net`:
-
-   ```bash
-   tailscale serve status
-   ```
+4. See your address, which looks like `https://your-mac.something.ts.net`: `./subhi check`
 
 Don't use `tailscale funnel`: that would put Subhi on the public internet. To stop sharing: `tailscale serve reset`.
 
 ## 2. Once, on the phone
 
-Install Tailscale and sign in to the same account.
+1. Install Tailscale and sign in to the same account.
+2. Open your address in the browser.
+3. On the Mac's page, press **Add a device**, and type the code it shows on the phone. It works once, for 10 minutes.
+4. Add the page to the home screen, so that it opens like an app.
 
-The phone needs Subhi's token. This copies it without showing it:
+A paired phone can put Subhi in a call, read what it hears and spend your credit. If you lose the phone, remove it from Tailscale, delete the `SUBHI_TOKEN` line in `.env` and start Subhi again: every device then has to be paired again.
 
-```bash
-grep '^SUBHI_TOKEN=' .env | cut -d= -f2 | tr -d '\n' | pbcopy
-```
+### Straight from Meet's share button (iPhone, optional)
 
-On an iPhone with the same Apple account, you can paste it straight away. Treat it like a password: whoever has it can put Subhi in a call and spend your credit.
+A shortcut can fill in the link for you. In the Shortcuts app, make one with **Show in Share Sheet** turned on that receives **URLs** and **Text**, and give it two actions:
 
-### iPhone: a "Send Subhi" shortcut
+1. **URL Encode**: *Shortcut Input*.
+2. **Open URLs**: your address followed by `/?meet=` and then *URL Encoded Text*.
 
-In the Shortcuts app, make a new shortcut:
-
-1. In its details, turn on **Show in Share Sheet**, and let it receive **URLs** and **Text**.
-2. **Get Contents of URL**: your address followed by `/repos`. Under *Show More*, add a header `Authorization` with the value `Bearer ` and then your token.
-3. **Get Dictionary Value**: `repos`.
-4. **Choose from List**.
-5. **Get Contents of URL**: your address followed by `/call`. Method `POST`, the same header, request body **JSON** with two text fields: `meet` set to *Shortcut Input*, and `repo` set to *Chosen Item*.
-6. **Get Dictionary Value**: `message`.
-7. **Show Notification** with that value.
-
-Then, in Meet: share the joining info, and pick *Send Subhi*.
-
-### Android
-
-Any app that can send a web request from the share menu works. Send the same `POST` as below.
+Then, in Meet: share the joining info, pick the shortcut, and press **Send Subhi**.
 
 ## 3. Before a call
 
 Add Subhi's Google account to the calendar event. Google says invited, signed-in guests can join without asking, so you should not have to admit it. That is written for Workspace and not yet tested on a personal account.
-
-## The same thing from a terminal
-
-```bash
-curl -s http://127.0.0.1:8787/call \
-  -H "Authorization: Bearer $(grep '^SUBHI_TOKEN=' .env | cut -d= -f2)" \
-  -d '{"meet": "https://meet.google.com/abc-defg-hij", "repo": "traceweave"}'
-```
-
-`GET /call` shows how it is going, `PATCH /call` with `{"repo": "..."}` changes the repo, and `DELETE /call` makes Subhi leave. `repo` can also be a link to a public repo.

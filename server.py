@@ -2,9 +2,11 @@
 
   python server.py [port]        8787 unless given. Ctrl+C makes Subhi leave, then stops
 
-It listens on this Mac only: `tailscale serve` is what lets the Host's own devices reach it. Every request needs the
-token in .env, made here the first time. SUBHI_BUDGET, also in .env, is the most a month may cost in dollars."""
-import asyncio, functools, hmac, json, math, os, re, secrets, subprocess, sys, threading, time, traceback
+It listens on this Mac only: `tailscale serve` is what lets the Host's own devices reach it. GET / is a page to run it
+from. Every other request needs the token in .env, made here the first time, which the page gets in exchange for a code
+shown in this terminal. SUBHI_BUDGET, also in .env, is the most a month may cost in dollars."""
+import asyncio, base64, collections, functools, hashlib, hmac, json, math, os, re, secrets, subprocess, sys, threading, time
+import traceback, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -12,10 +14,12 @@ import brain, call, repos
 
 HERE = Path(__file__).resolve().parent
 ENV = HERE / ".env"
+PAGE = HERE / "page.html"
 LEDGER = HERE / "build/calls.jsonl"  # when, minutes, questions and cost of each call, and nothing about what was said
 PORT = 8787  # not 8765: that is where TraceWeave shows its results page
 BUDGET = 1.0
 BIGGEST = 10_000  # bytes in a request
+CODE_LASTS, CODE_TRIES = 600, 5  # seconds, and wrong guesses by everyone together
 # A web page can only point a name of its own at this Mac, so any other name means a page is behind the request.
 OURS = re.compile(r"(localhost|127\.0\.0\.1|([a-z0-9-]+\.)+ts\.net)(:\d{1,5})?", re.I | re.A)
 
@@ -71,6 +75,30 @@ def spent_this_month():
     return total
 
 
+# ---------------------------------------------------------------- pairing a device
+
+class Pairing:
+    """The one code that can be swapped for the token. On the event loop only, so no guess goes uncounted."""
+    code, ends, tries = None, 0, 0
+
+    def new(self):
+        self.code, self.ends, self.tries = f"{secrets.randbelow(10**6):06}", time.time() + CODE_LASTS, CODE_TRIES
+        return self.code
+
+    def use(self, guess):
+        if not self.code or time.time() > self.ends:
+            self.code = None
+            raise Refusal(403, "no_code", "No code is waiting. Make one with \"Add a device\" on a device that is paired, "
+                                          "or start Subhi's service again in the Mac's terminal.")
+        right = hmac.compare_digest(guess.encode(), self.code.encode())
+        self.tries -= 1
+        if right or not self.tries:
+            self.code = None
+        if not right:
+            raise Refusal(403, "wrong_code", "That code is wrong. " + (
+                f"Tries left: {self.tries}." if self.tries else "That was the last try, so you need a new code."))
+
+
 # ---------------------------------------------------------------- the one call there can be
 
 class Subhi:
@@ -79,6 +107,7 @@ class Subhi:
     def __init__(self, budget):
         self.budget, self.task, self.stop, self.closed = budget, None, None, False
         self.status = {"status": "idle", "meet": None, "repo": None, "minutes": 0, "questions": 0, "cost": 0}
+        self.id, self.lines = None, []  # what was said on this call: in memory only, and gone when it ends
 
     def busy(self):
         return self.task is not None and not self.task.done()
@@ -104,7 +133,8 @@ class Subhi:
         return f"Subhi is in the call. {about}"
 
     def now(self, http=200, message=None):
-        return http, {**self.status, "message": message or self.say()}
+        used = spent_this_month() + (self.status["cost"] if self.busy() else 0)
+        return http, {**self.status, "budget": {"used": round(used, 4), "limit": self.budget}, "message": message or self.say()}
 
     def start(self, meet, repo, ref):
         if self.closed:
@@ -119,7 +149,8 @@ class Subhi:
         if left <= 0:
             raise Refusal(402, "budget_reached", f"Subhi's budget for this month, ${self.budget:g}, is used up.")
         self.status = {"status": "joining", "meet": meet, "repo": self.reading(repo), "minutes": 0, "questions": 0, "cost": 0}
-        self.stop, self.changes = asyncio.Event(), asyncio.Queue()
+        self.stop, self.changes, self.asked_here = asyncio.Event(), asyncio.Queue(), asyncio.Queue()
+        self.id, self.lines = secrets.token_hex(4), collections.deque(maxlen=200)
         self.task = asyncio.create_task(self.run(meet, functools.partial(repos.open_repo, repo, ref), left))
         return self.now(202)
 
@@ -135,6 +166,17 @@ class Subhi:
         self.changes.put_nowait(functools.partial(repos.open_repo, repo, ref))
         return self.now(202)
 
+    def ask(self, text):
+        if self.status["status"] != "in_call" or self.stop.is_set():
+            raise Refusal(409, "no_call", "Subhi isn't in the call right now.")
+        self.asked_here.put_nowait(text)
+        return self.now(202, "Passed on to Subhi.")
+
+    def said(self, after):
+        lines = [line for line in self.lines if line["n"] > after]
+        return 200, {"call": self.id, "lines": lines, "last": self.lines[-1]["n"] if self.lines else 0,
+                     "message": f"{len(lines)} new line{'s' * (len(lines) != 1)}."}
+
     def leave(self):
         if not self.busy():
             return self.now(message="Subhi isn't in a call.")
@@ -148,10 +190,15 @@ class Subhi:
             self.status["repo"] = {**repo, "name": self.asked}
 
     async def run(self, meet, open_repo, budget):
-        error, awake = None, None
+        error, awake, lines = None, None, self.lines
+
+        def on_line(who, text):
+            lines.append({"n": lines[-1]["n"] + 1 if lines else 1, "who": who, "text": text})
+
         try:
             awake = subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())])  # which also ends if we crash
-            done = await call.attend(meet, open_repo, self.update, self.stop, self.changes, budget)
+            done = await call.attend(meet, open_repo, self.update, self.stop, self.changes, budget,
+                                     on_line=on_line, asked=self.asked_here)
             self.status = {**self.status, **done}
         except call.CallError as e:
             error = {"code": e.code, "message": e.message}
@@ -159,6 +206,7 @@ class Subhi:
             traceback.print_exc()
             error = {"code": "crashed", "message": "Something went wrong and Subhi left. The Mac's terminal shows what."}
         finally:
+            self.id, self.lines = None, []
             self.status = {**self.status, "status": "ended"} | ({"error": error} if error else {})
             if awake:
                 awake.terminate()
@@ -185,15 +233,23 @@ def read_fields(body, needed, optional=()):
             raise Refusal(400, "bad_request", f"I don't know the field {name[:40]!r}. Send {names}.")
         # a phone's share sheet adds line breaks to the link, and nothing else has a reason to
         if value is not None and not (isinstance(value, str) and (name == "meet" or len(value) <= 500 and value.isprintable())):
-            raise Refusal(400, "bad_request", f"The field {name!r} must be ordinary text.")
+            raise Refusal(400, "bad_request", f"The field {name!r} must be ordinary text, 500 characters at most.")
     fields = {name: value.strip() for name, value in fields.items() if value and value.strip()}
     if needed not in fields:
         raise Refusal(400, "bad_request", f"The field {needed!r} is missing. Send {names}.")
     return [fields.get(name) for name in (needed, *optional)]
 
 
+def policy(page):
+    """What the page may do: run its own script and style, talk to us, and nothing else."""
+    rules = ["default-src 'none'", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'"]
+    for tag, inside in re.findall(rb"<(script|style)>(.*?)</\1>", page, re.S):
+        rules.append(f"{tag.decode()}-src 'sha256-{base64.b64encode(hashlib.sha256(inside).digest()).decode()}'")
+    return "; ".join(rules)
+
+
 class Web(BaseHTTPRequestHandler):
-    token = subhi = loop = None  # set by serve()
+    token = subhi = pairing = loop = None  # set by serve()
     timeout = 10  # seconds a client may keep us waiting
     server_version, sys_version = "Subhi", ""
 
@@ -202,10 +258,17 @@ class Web(BaseHTTPRequestHandler):
             return act(*args)
         return asyncio.run_coroutine_threadsafe(run(), self.loop).result(10)
 
-    def check(self):
-        """Is this the Host? Before anything else is looked at."""
-        if not OURS.fullmatch(self.headers.get("Host", "")) or "Origin" in self.headers or "Sec-Fetch-Site" in self.headers:
-            raise Refusal(403, "forbidden", "Requests from web pages are not accepted.")
+    def check_sender(self):
+        """Is this one of our own names, and if a web page is asking, is it our page? Before anything else is looked at."""
+        host, site = self.headers.get("Host", "").lower(), self.headers.get("Sec-Fetch-Site", "same-origin")
+        ours = f"{'https' if host.partition(':')[0].endswith('.ts.net') else 'http'}://{host}"
+        if self.command == "GET" and self.path == "/":  # typed, or a link followed: it only gets them the empty page
+            heads = self.headers.get("Sec-Fetch-Mode"), self.headers.get("Sec-Fetch-Dest")
+            site = "same-origin" if site == "none" or heads == ("navigate", "document") else site
+        if not OURS.fullmatch(host) or self.headers.get("Origin", ours) != ours or site != "same-origin":
+            raise Refusal(403, "forbidden", "Requests from other web pages are not accepted.")
+
+    def check_token(self):
         kind, _, token = self.headers.get("Authorization", "").partition(" ")
         if not hmac.compare_digest(token.strip().encode("utf-8", "replace"), self.token) or kind.lower() != "bearer":
             raise Refusal(401, "unauthorized", "The token is missing or wrong. It is SUBHI_TOKEN in the Mac's .env file.")
@@ -222,26 +285,43 @@ class Web(BaseHTTPRequestHandler):
             return Refusal(413, "too_big", "That request is too big.")
         return self.rfile.read(int(size))
 
-    def route(self, body):
-        if self.path == "/repos":
-            if self.command == "GET":
-                names = repos.saved()
-                return 200, {"repos": names, "message": f"{len(names)} saved repo{'s' * (len(names) != 1)}."}
-        elif self.path != "/call":
-            raise Refusal(404, "not_found", "There is only /call and /repos here.")
-        elif self.command == "GET":
+    def route(self, body, query):
+        does = f"{self.command} {self.path}"
+        if does != "POST /pair":
+            self.check_token()
+        if isinstance(body, Refusal):
+            raise body
+        if does == "POST /pair":
+            self.on_loop(self.pairing.use, *read_fields(body, "code"))
+            return 200, {"token": self.token.decode(), "message": "This device is paired."}
+        if does == "POST /pair/new":
+            code = self.on_loop(self.pairing.new)
+            return 200, {"code": code, "message": f"Type {code} on the other device. It works once, for 10 minutes."}
+        if does == "GET /repos":
+            names = repos.saved()
+            return 200, {"repos": names, "message": f"{len(names)} saved repo{'s' * (len(names) != 1)}."}
+        if does == "GET /call":
             return self.on_loop(self.subhi.now)
-        elif self.command == "DELETE":
+        if does == "DELETE /call":
             return self.on_loop(self.subhi.leave)
-        elif self.command == "PATCH":
+        if does == "PATCH /call":
             return self.on_loop(self.subhi.change, *read_fields(body, "repo", ["ref"]))
-        elif self.command == "POST":
+        if does == "POST /call":
             text, repo, ref = read_fields(body, "meet", ["repo", "ref"])
             link = call.meet_link(text)
             if not link:
                 raise Refusal(400, "bad_link", "I need one Google Meet link, like https://meet.google.com/abc-defg-hij")
             return self.on_loop(self.subhi.start, link, repo, ref)
-        raise Refusal(405, "not_allowed", f"{self.path} doesn't take {self.command}.")
+        if does == "GET /call/lines":
+            after = urllib.parse.parse_qs(query).get("after", ["0"])[-1]
+            if not re.fullmatch(r"[0-9]{1,15}", after):
+                raise Refusal(400, "bad_request", "'after' must be the number of a line.")
+            return self.on_loop(self.subhi.said, int(after))
+        if does == "POST /call/ask":
+            return self.on_loop(self.subhi.ask, *read_fields(body, "text"))
+        if self.path in ("/", "/pair", "/pair/new", "/repos", "/call", "/call/lines", "/call/ask"):
+            raise Refusal(405, "not_allowed", f"{self.path} doesn't take {self.command}.")
+        raise Refusal(404, "not_found", "There is nothing at this address.")
 
     def answer(self):
         try:
@@ -254,10 +334,11 @@ class Web(BaseHTTPRequestHandler):
 
     def decide(self, body):
         try:
-            self.check()
-            if isinstance(body, Refusal):
-                raise body
-            return self.route(body)
+            self.path, _, query = self.path.partition("?")
+            self.check_sender()
+            if self.command == "GET" and self.path == "/":
+                return 200, PAGE.read_bytes()
+            return self.route(body, query)
         except Refusal as e:
             return e.http, e.reply
         except repos.RepoError as e:
@@ -269,10 +350,12 @@ class Web(BaseHTTPRequestHandler):
     do_GET = do_POST = do_PATCH = do_DELETE = do_PUT = do_HEAD = do_OPTIONS = answer
 
     def reply(self, http, reply):
-        body = json.dumps(reply).encode()
+        page = isinstance(reply, bytes)
+        body = reply if page else json.dumps(reply).encode()
         self.send_response(http)
-        for name, value in {"Content-Type": "application/json", "Content-Length": len(body), "Cache-Control": "no-store",
-                            "X-Content-Type-Options": "nosniff"}.items():
+        for name, value in {"Content-Type": "text/html; charset=utf-8" if page else "application/json",
+                            "Content-Length": len(body), "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                            "Referrer-Policy": "no-referrer", "Content-Security-Policy": policy(body if page else b"")}.items():
             self.send_header(name, value)
         if http == 401:
             self.send_header("WWW-Authenticate", "Bearer")
@@ -289,7 +372,8 @@ class Web(BaseHTTPRequestHandler):
         pass  # a request can have anything in it, a mistyped token too
 
 
-async def serve(port=PORT):
+async def serve(port=PORT, show=None):
+    """Until Ctrl+C. show(address) is called once ready, to open the page: its address has a code to pair with in it."""
     token, budget = read_token(), read_budget()
     brain.key()  # stops here if there is none
     ThreadingHTTPServer.request_queue_size = 50  # it drops connections beyond 5 at once otherwise
@@ -304,9 +388,16 @@ async def serve(port=PORT):
     try:
         print("getting ready", flush=True)
         if await call.unless(quit, ready()):
-            Web.token, Web.subhi, Web.loop = token, subhi, asyncio.get_running_loop()
+            Web.token, Web.subhi, Web.pairing, Web.loop = token, subhi, Pairing(), asyncio.get_running_loop()
             threading.Thread(target=web.serve_forever, args=(0.1,), daemon=True).start()
             print(f"ready on http://127.0.0.1:{port}, ${spent_this_month():.2f} of ${budget:g} used this month", flush=True)
+            person = sys.stdout.isatty()  # a code must never go into a log file
+            code = Web.pairing.new() if show or person else None
+            if person:
+                print(f"Open http://127.0.0.1:{port} here, or your Tailscale address on a phone. If it asks for a code, "
+                      f"type {code}. That works once, for 10 minutes.", flush=True)
+            if show:
+                await asyncio.to_thread(show, f"http://127.0.0.1:{port}/#code={code}")
             await quit.wait()
             subhi.closed = True
             if subhi.busy():

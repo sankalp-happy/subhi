@@ -1,10 +1,12 @@
 # Subhi
 
-An AI that joins a Google Meet call as its own participant, listens, and answers out loud when someone says its name and asks about a project. The project can be any git repo. One request brings it into a call:
+An AI that joins a Google Meet call as its own participant, listens, and answers out loud when someone says its name and asks about a project. The project can be any git repo. You run it on your Mac and send it to a call from a page, on the Mac or your phone, or with one request:
 
 ```
 POST /call   {"meet": "https://meet.google.com/abc-defg-hij", "repo": "traceweave"}
 ```
+
+![Subhi's page during a call: its state, the live transcript, and a box to type a question](docs/page-desktop.png)
 
 Status on 25 December 2026: joining, hearing and being heard are confirmed in a real Meet call. Being called by a request, and answering, work in a simulated call and have not yet been confirmed in a real one or from a real phone.
 
@@ -12,30 +14,61 @@ Words such as Address, Mention, Correction and Gap have exact meanings here: see
 
 ## Set it up
 
-Needs a recent macOS with Apple silicon, the Swift compiler (`swiftc`), git and Python 3.12. Everything below runs in this folder.
+Needs macOS 26 or later with Apple silicon, Apple's command line tools (`xcode-select --install`) and Python 3.12.
 
 ```bash
-python3.12 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-.venv/bin/playwright install chromium
-cp repos.example.json repos.json     # then list your own repos in it
+./subhi setup
 ```
 
-Put an OpenRouter key in `.env` as `OPENROUTER_KEY=...`, then sign in once to Subhi's own Google account, and quit that browser with Cmd+Q:
-
-```bash
-.venv/bin/python call.py signin
-```
+It installs everything into this folder, asks for an [OpenRouter](https://openrouter.ai/keys) key, opens a browser to sign in once to Subhi's own Google account, and then tries every part. `./subhi check` does that last step again whenever something seems wrong.
 
 ## Use it
 
-Start the service and leave it running. It keeps the voice loaded, so a call starts quickly:
-
 ```bash
-.venv/bin/python server.py
+./subhi add ~/projects/my-app     # once for each repo of yours; public ones need only their link
+./subhi                           # start it, and leave it running
 ```
 
-The first start adds a `SUBHI_TOKEN` to `.env`, which every request needs. Then, for example:
+The page opens by itself. Paste the Meet link, pick a repo and send Subhi. During the call the page shows what Subhi hears, says and looks up. If it doesn't catch its name, type the question there and it answers aloud. You can also stop it talking, change the repo or make it leave.
+
+To use the page on your phone, see [docs/phone.md](docs/phone.md).
+
+| Say | Subhi |
+|---|---|
+| "Subhi, what is this project?" | explains |
+| "Subhi, confirm that static analysis got 90 percent recall" | corrects you |
+| "Subhi, check the code: how long can a test run take?" | says "Let me check the code", looks, then answers |
+| "Subhi, who funded this?" | says it couldn't find that |
+| "I set up Subhi yesterday" | stays silent |
+| "Subhi, stop" | stops talking |
+| "Subhi, you can leave now" | says goodbye and leaves |
+
+Subhi joins and reads the repo at the same time. If Meet makes it ask to join, admit it from another device. It leaves when told to, when the call ends, after 60 minutes, or after 5 minutes without a sound (15 if nobody has spoken yet).
+
+### Try it without a call
+
+```bash
+./subhi ask traceweave "what does static analysis miss?"
+./subhi ask https://github.com/pallets/click --aloud      # keeps going, and speaks
+```
+
+### Settings
+
+All optional, one per line in `.env`:
+
+| Line | Changes |
+|---|---|
+| `SUBHI_BUDGET=1` | the most a month may cost, in dollars |
+| `SUBHI_VOICE=bf_emma` | the voice: any of [Kokoro's](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md) whose name starts with `a` (American) or `b` (British) |
+| `SUBHI_SPEED=1` | how fast it talks: 1.15 is brisk |
+| `SUBHI_MODEL=...` | another model on OpenRouter. It must be able to call tools |
+| `SUBHI_MODEL_URL=http://localhost:1234/v1` | a model on this Mac instead, from LM Studio, Ollama or anything else with an OpenAI-style API. Then nothing leaves the Mac |
+
+A model on the Mac needs to be a good one. Gemma 4 E2B started answering in 0.8 s, but got only 5 of the first 10 test questions right.
+
+### Requests
+
+The page uses these, and so can a script or a shortcut. Each needs the `SUBHI_TOKEN` that the first start adds to `.env`:
 
 ```bash
 curl -s http://127.0.0.1:8787/call \
@@ -49,21 +82,9 @@ curl -s http://127.0.0.1:8787/call \
 | `GET /call` | says how it is going, and afterwards how long it took and what it cost |
 | `PATCH /call` | changes the repo during the call |
 | `DELETE /call` | makes Subhi leave |
+| `POST /call/ask` | asks `text` as if someone had said it to Subhi. `"stop"` stops it talking |
+| `GET /call/lines?after=N` | what was heard, said and looked up since line N |
 | `GET /repos` | lists the saved names |
-
-To do this from a phone, see [docs/phone.md](docs/phone.md). To start a call by hand instead: `.venv/bin/python call.py LINK --repo NAME_OR_LINK`.
-
-Subhi joins and reads the repo at the same time. If Meet makes it ask to join, admit it from another device. It leaves when told to, when the call ends, after 60 minutes, or after 5 minutes without a sound (15 if nobody has spoken yet).
-
-| Say | Subhi |
-|---|---|
-| "Subhi, what is this project?" | explains |
-| "Subhi, confirm that static analysis got 90 percent recall" | corrects you |
-| "Subhi, check the code: how long can a test run take?" | says "Let me check the code", looks, then answers |
-| "Subhi, who funded this?" | says it couldn't find that |
-| "I set up Subhi yesterday" | stays silent |
-| "Subhi, stop" | stops talking |
-| "Subhi, you can leave now" | says goodbye and leaves |
 
 ## How a question becomes an answer
 
@@ -83,16 +104,19 @@ Meet page ──► hook.js ──► ears.swift ──► brain.py ──► Op
 1. **Sound in.** `hook.js` runs in the page before Meet does. Whatever Meet sends to the speakers comes to us instead, so the call does not play aloud on the Mac.
 2. **Text.** `ears.swift` cuts the sound at 0.3 s pauses and transcribes each piece twice: once for a good sentence, and once with a hint to listen for the name.
 3. **Turn-taking.** The `Subhi` class in `brain.py` acts on a line only if it contains the name, or continues a question asked in the last 6 seconds. It waits if the speaker has carried on, and drops its answer if a new question arrives.
-4. **Controller.** Plain code, not a second model, decides what the model sees: the rules, the opening of the repo's README, a list of its main files, the last 10 lines of the call, every question already answered on this call, and the question. The model answers, asks for a Lookup, or replies `-` to stay silent.
-5. **Lookup.** If the README's opening doesn't settle it, or someone says "check" or "verify". Subhi says "Let me check the code", and `lookup.py` searches the repo or reads a function or file. At most three Lookups and 8 seconds, then it says it couldn't confirm.
-6. **Voice.** Each sentence is voiced as soon as it is complete. "Okay, so" plays first, to cover the wait.
+4. **Quick search.** When the repo is opened, `lookup.py` cuts it into functions and sections and indexes their words. With each question it ranks them (BM25, under a millisecond on a small repo) and hands the best few to the model, so that many answers need no Lookup.
+5. **Controller.** Plain code, not a second model, decides what the model sees: the rules, the opening of the repo's README, a list of its main files, the last 10 lines of the call, every question already answered on this call, what the quick search found, and the question. The model answers, asks for a Lookup, or replies `-` to stay silent.
+6. **Lookup.** If that doesn't settle it, or someone says "check" or "verify". Subhi says "Let me check the code", and `lookup.py` searches the repo or reads a function or file. At most three Lookups and 8 seconds, then it says it couldn't confirm.
+7. **Voice.** Each sentence is voiced as soon as it is complete. "Okay, so" plays first, to cover the wait.
 
 | File | Job |
 |---|---|
+| `subhi`, `cli.py` | the commands |
 | `server.py` | the requests, the token, the monthly budget, one call at a time |
+| `page.html` | the page |
 | `call.py` | browser, joining, leaving, connecting the parts |
 | `repos.py` | turns a saved name or a link into a local folder, and deletes downloads afterwards |
-| `lookup.py` | read-only access to any git repo |
+| `lookup.py` | read-only access to any git repo: the brief, the quick search and the Lookups |
 | `adapters/` | extra Lookups for a repo that needs them |
 | `brain.py` | the controller: rules, what the model sees, Lookups, turn-taking |
 | `hook.js` | sound in and out of the Meet page |
@@ -104,7 +128,7 @@ Meet page ──► hook.js ──► ears.swift ──► brain.py ──► Op
 
 Any git repo with text in it, up to 200 MB if it has to be downloaded. Python works best, because Subhi can pull out one function or class. In other languages it searches and reads files, and long ones are cut.
 
-A public repo needs only its link (GitHub, GitLab, Bitbucket or Codeberg). For a private one, clone it yourself and add the folder to `repos.json`. Check either before a call with `.venv/bin/python repos.py NAME_OR_LINK`.
+A public repo needs only its link (GitHub, GitLab, Bitbucket or Codeberg). For a private one, clone it yourself and save the folder with `./subhi add`. Try either before a call with `./subhi ask NAME_OR_LINK`.
 
 An **adapter** is a small Python file in `adapters/`, named in `repos.json`, for a repo whose answers can't simply be read. TraceWeave has one, because its scores are worked out from hundreds of recorded runs. Most repos need none, and a repo can never bring its own.
 
@@ -120,7 +144,7 @@ Code, not only the prompt, stops Subhi from saying it checked something when it 
 
 ## What leaves the Mac
 
-With each question, the README's opening, the file list, the lines and answers above and the question go to OpenRouter, limited to providers listed as not collecting data. A Lookup also sends what it found: up to 12,000 characters, three times at most. Call audio is never sent there. **So parts of a private repo do leave the Mac: be sure that is allowed before using one from work.**
+With each question, the README's opening, the file list, what the quick search found (up to 4,500 characters), the lines and answers above and the question go to OpenRouter, limited to providers listed as not collecting data. A Lookup also sends what it found: up to 12,000 characters, three times at most. Call audio is never sent there. **So parts of a private repo do leave the Mac: be sure that is allowed before using one from work.**
 
 ## How it is kept safe
 
@@ -171,7 +195,7 @@ The TraceWeave tests expect [traceweave-harness](https://github.com/sankalp-happ
 ## Known limits
 
 - The Mac must be awake and online, and there can be one call at a time.
-- Search matches words, not meaning, so a question in other words than the repo's can end in "I couldn't find that".
+- Search matches words, not meaning, though it does see that "opening connections" and `openConnection` are the same. So a question in other words than the repo's can end in "I couldn't find that".
 - It believes a README that is wrong or unclear unless it has a reason to look further.
 - Any question containing "check" or "verify" causes a Lookup, even "how do you check that a rename worked?".
 - Hiding keys and passwords works by pattern. An unusual one can get through, so don't rely on it.

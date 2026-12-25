@@ -1,0 +1,22 @@
+name: tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  free:
+    # No model, voice or browser: those need a key, a big download, or Meet
+    runs-on: macos-latest
+    timeout-minutes: 15
+    env:
+      TRACEWEAVE: ${{ github.workspace }}/traceweave
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {repository: sankalp-happy/traceweave-harness, path: traceweave}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install "httpx==0.28.*" "playwright==1.66.*" numpy && playwright install chromium --no-shell
+      - run: python test_brain.py offline
+      - run: python test_lookup.py
+      - run: python test_repos.py
+      - run: python test_server.py

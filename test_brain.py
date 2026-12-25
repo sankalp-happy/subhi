@@ -1,7 +1,7 @@
 """31 questions to Subhi about TraceWeave, marked by rule: each answer must match its pattern, and every number in it must be
 in the brief, the question or something it looked up. Costs about one cent.  python test_brain.py
 Turn-taking and Lookups alone, with a stand-in for the model, free and without a network:  python test_brain.py offline"""
-import asyncio, json, re, statistics, sys, time
+import asyncio, json, os, re, statistics, sys, time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -9,7 +9,7 @@ import httpx
 
 import brain, lookup
 
-TRACEWEAVE = Path("~/projects/traceweave-harness").expanduser()
+TRACEWEAVE = Path(os.environ.get("TRACEWEAVE") or "~/projects/traceweave-harness").expanduser()
 CODE, RESULTS = "Let me check the code.", "Let me check the results."
 
 NO = r"\b(no|not|isn't|wasn't|didn't|doesn't|actually|incorrect|wrong|can't)\b"
@@ -68,7 +68,7 @@ def backed(text):
 
 def stand_in(name="Folds", look_up=None):
     """A lookup.Repo without a repo."""
-    return SimpleNamespace(name=name, brief=lambda: f"README of {name}", related=lambda question: "", tools=[{"tools of": name}], look_up=look_up,
+    return SimpleNamespace(name=name, brief=lambda: f"README of {name}", related=lambda question, before="": "", tools=[{"tools of": name}], look_up=look_up,
                            checking={"search": CODE, "read": CODE, "read_results": RESULTS})
 
 
@@ -276,10 +276,10 @@ async def check_lookups():
     assert await hear("Subhi, how many folds?", 503, words("It uses 5 folds."), then=0.5) == [brain.OPENER, "It uses 5 folds."]
     assert await hear("Subhi, how many folds?", 401, words("It uses 5 folds."), then=0.5) == [brain.SORRY] and len(sent) == 1
     # what the quick search found goes along with the question
-    repo.related = lambda question: f"found for {question}"
+    repo.related = lambda question, before: f"found for {question} after {before}"
     await hear("Subhi, what is a fold?", words("It is a fold."))
-    assert "found for Subhi, what is a fold?" in sent[0]["messages"][1]["content"]
-    repo.related = lambda question: ""
+    assert 'found for Subhi, what is a fold? after "Subhi, how many folds?"' in sent[0]["messages"][1]["content"]
+    repo.related = lambda question, before: ""
     # cancelled during a Lookup: told to stop, and a new question
     slow = 0.2
     assert await hear("Subhi, how many folds?", folds, words("It uses 5 folds."), then=0.1) == [code]

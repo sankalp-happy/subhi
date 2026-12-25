@@ -1,5 +1,5 @@
 """Subhi's voice: Kokoro, running on the Mac."""
-import asyncio, contextlib, io, os, re
+import asyncio, contextlib, io, logging, os, re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -25,6 +25,7 @@ def _speech(text):
         saved = Path(os.environ.get("HF_HOME", "~/.cache/huggingface")).expanduser() / "hub" / f"models--{MODEL.replace('/', '--')}"
         if any(saved.glob(f"snapshots/*/voices/{VOICE}*")):
             os.environ |= {"HF_HUB_OFFLINE": "1", "HF_HUB_DISABLE_PROGRESS_BARS": "1"}
+        logging.getLogger("phonemizer").setLevel(logging.ERROR)
         with contextlib.redirect_stdout(io.StringIO()):
             from mlx_audio.tts.utils import load_model
             _model = load_model(MODEL)
