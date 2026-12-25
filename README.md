@@ -29,7 +29,7 @@ It installs everything into this folder, asks for an [OpenRouter](https://openro
 ./subhi                           # start it, and leave it running
 ```
 
-The page opens by itself. Paste the Meet link, pick a repo and send Subhi. During the call the page shows what Subhi hears, says and looks up. If it doesn't catch its name, type the question there and it answers aloud. You can also stop it talking, change the repo or make it leave.
+The page opens by itself, at once. Subhi needs about 10 seconds more to load its voice, up to a minute on a busy Mac, but you can already send it. Paste the Meet link, pick a repo and send Subhi. During the call the page shows what Subhi hears, says and looks up. If it doesn't catch its name, type the question there and it answers aloud. You can also stop it talking, change the repo or make it leave.
 
 To use the page on your phone, see [docs/phone.md](docs/phone.md). For a two-minute recording that shows all of it, see [docs/demo.md](docs/demo.md).
 
@@ -68,7 +68,7 @@ A model on the Mac needs to be a good one. Gemma 4 E2B started answering in 0.8 
 
 ### Requests
 
-The page uses these, and so can a script. Each but `POST /pair` needs the `SUBHI_TOKEN` that the first start adds to `.env`:
+The page uses these, and so can a script. All but `POST /pair` need the `SUBHI_TOKEN` that the first start adds to `.env`:
 
 ```bash
 curl -s http://127.0.0.1:8787/call \
@@ -78,8 +78,8 @@ curl -s http://127.0.0.1:8787/call \
 
 | Request | Does |
 |---|---|
-| `POST /call` | joins. `repo` is a name from `repos.json` or a link to a public repo; left out, it is the last one used. `ref`, for links, picks a branch, tag or commit |
-| `GET /call` | says how it is going, and afterwards how long it took and what it cost |
+| `POST /call` | joins. `repo` is a name from `repos.json` or a link to a public repo; left out, it is the last one used. `ref`, for links, picks a branch, tag or commit. It can be sent while Subhi is still waking up; joining then takes longer |
+| `GET /call` | says how it is going, and afterwards how long it took and what it cost. `ready` is false while Subhi is waking up, and `past` has the time, length, questions and cost of the last five calls |
 | `PATCH /call` | changes the repo during the call |
 | `DELETE /call` | makes Subhi leave |
 | `POST /call/ask` | asks `text` as if someone had said it to Subhi. `"stop"` stops it talking |
@@ -114,7 +114,7 @@ Meet page ──► hook.js ──► ears.swift ──► brain.py ──► Op
 |---|---|
 | `subhi`, `cli.py` | the commands |
 | `server.py` | the requests, the token, the monthly budget, one call at a time |
-| `page.html` | the page |
+| `page.html`, `icon.png`, `manifest.json` | the page, and its icon and name on a phone's home screen |
 | `call.py` | browser, joining, leaving, connecting the parts |
 | `repos.py` | turns a saved name or a link into a local folder, and deletes downloads afterwards |
 | `lookup.py` | read-only access to any git repo: the brief, the quick search and the Lookups |
@@ -135,7 +135,7 @@ An **adapter** is a small Python file in `adapters/`, named in `repos.json`, for
 
 ## What it remembers
 
-Nothing said in a call is saved to disk. The page can show the last 200 lines while the call lasts; the service keeps them in memory only and drops them when it ends. (Started by hand with `./subhi call`, the lines are printed in your terminal, which keeps them as long as it is open.) Only the time, length, number of questions and cost of each call are kept, in `build/calls.jsonl`. The model sees the last 10 lines, its own replies included, plus every question it has answered on this call, the answer, and what it looked up. So "Subhi, what did you say earlier about recall?" works after those lines have gone. There are no speaker names. The transcript and earlier answers help it understand a question; they are never evidence.
+Nothing said in a call is saved to disk. The page can show the last 200 lines while the call lasts; the service keeps them in memory only and drops them when it ends. (Started by hand with `./subhi call`, the lines are printed in your terminal, which keeps them as long as it is open.) Only the time, length, number of questions and cost of each call are kept, in `build/calls.jsonl`, and the page shows the last five. The model sees the last 10 lines, its own replies included, plus every question it has answered on this call, the answer, and what it looked up. So "Subhi, what did you say earlier about recall?" works after those lines have gone. There are no speaker names. The transcript and earlier answers help it understand a question; they are never evidence.
 
 ## When it doesn't know
 
@@ -149,7 +149,7 @@ With each question, the README's opening, the file list, what the quick search f
 
 ## How it is kept safe
 
-- **The service** listens on this Mac only, wants the token for every request, and refuses requests from any web page but its own. Tailscale is what lets your own devices in.
+- **The service** listens on this Mac only, wants the token for every request except the page itself, its icon and its name, and refuses requests from any web page but its own. Tailscale is what lets your own devices in.
 - **Pairing.** A device gets the token by typing a 6-digit code that works once, for 10 minutes and 5 tries. A paired device can put Subhi in a call, read what it hears and spend your credit. To unpair them all, delete the `SUBHI_TOKEN` line from `.env` and start again.
 - **The page** shows everything from a call or a repo as plain text, and may load nothing from anywhere else.
 - **The bill** stops at `SUBHI_BUDGET` dollars a month (in `.env`, $1 if missing). It can be passed by a cent or so, and calls started by hand don't count.

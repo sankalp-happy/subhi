@@ -3,8 +3,9 @@
   python server.py [port]        8787 unless given. Ctrl+C makes Subhi leave, then stops
 
 It listens on this Mac only: `tailscale serve` is what lets the Host's own devices reach it. GET / is a page to run it
-from. Every other request needs the token in .env, made here the first time, which the page gets in exchange for a code
-shown in this terminal. SUBHI_BUDGET, also in .env, is the most a month may cost in dollars."""
+from, and there are an icon and a name for a phone's home screen. Every other request needs the token in .env, made here
+the first time, which the page gets in exchange for a code shown in this terminal. SUBHI_BUDGET, also in .env, is the
+most a month may cost in dollars."""
 import asyncio, base64, collections, functools, hashlib, hmac, json, math, os, re, secrets, subprocess, sys, threading, time
 import traceback, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -14,7 +15,9 @@ import brain, call, repos
 
 HERE = Path(__file__).resolve().parent
 ENV = HERE / ".env"
-PAGE = HERE / "page.html"
+# What anyone who can reach us may read, so nothing secret goes in these. No other file is ever served.
+FILES = {"/": ("page.html", "text/html; charset=utf-8"), "/icon.png": ("icon.png", "image/png"),
+         "/manifest.json": ("manifest.json", "application/manifest+json")}
 LEDGER = HERE / "build/calls.jsonl"  # when, minutes, questions and cost of each call, and nothing about what was said
 PORT = 8787  # not 8765: that is where TraceWeave shows its results page
 BUDGET = 1.0
@@ -64,15 +67,26 @@ def read_budget():
     return budget
 
 
-def spent_this_month():
-    total, month = 0, time.strftime("%Y-%m")
+def from_ledger(read):
+    """read(entry) for each call there has been, oldest first."""
+    found = []
     for line in LEDGER.read_text().splitlines() if LEDGER.exists() else []:
         try:
-            entry = json.loads(line)
-            total += entry["cost"] if entry["at"].startswith(month) else 0
+            found.append(read(json.loads(line)))
         except (ValueError, TypeError, KeyError, AttributeError):
             pass  # a line cut short, for example by the Mac switching off
-    return total
+    return found
+
+
+def spent_this_month():
+    month = time.strftime("%Y-%m")
+    return sum(from_ledger(lambda e: e["cost"] + 0 if e["at"].startswith(month) else 0))
+
+
+def past_calls():
+    """The last five, newest first. Field by field, so that nothing else can ever get out this way."""
+    return from_ledger(lambda e: {"at": e["at"][:19], "minutes": round(e["minutes"], 1), "questions": round(e["questions"]),
+                                  "cost": round(e["cost"], 4)})[:-6:-1]
 
 
 # ---------------------------------------------------------------- pairing a device
@@ -104,6 +118,8 @@ class Pairing:
 class Subhi:
     """Runs on the event loop only, one method at a time, so two requests can never start two calls."""
 
+    ready = False  # until the voice is loaded. A call can be asked for before: joining then takes longer
+
     def __init__(self, budget):
         self.budget, self.task, self.stop, self.closed = budget, None, None, False
         self.status = {"status": "idle", "meet": None, "repo": None, "minutes": 0, "questions": 0, "cost": 0}
@@ -119,7 +135,7 @@ class Subhi:
         about = {"ready": f"It has read {name}.", "failed": wrong["message"] if wrong else "It has no repo."}.get(
             repo.get("status"), f"It is reading {name}.")
         if s["status"] == "idle":
-            return "Subhi is free."
+            return "Subhi is free." if self.ready else "Subhi is waking up. You can already send it to a call."
         if s["status"] == "ended":
             return wrong["message"] if wrong and wrong["code"] != "repo_failed" else (
                 f"{s.get('ended') or 'The call is over.'} {s['minutes']:g} minutes, "
@@ -134,7 +150,8 @@ class Subhi:
 
     def now(self, http=200, message=None):
         used = spent_this_month() + (self.status["cost"] if self.busy() else 0)
-        return http, {**self.status, "budget": {"used": round(used, 4), "limit": self.budget}, "message": message or self.say()}
+        return http, {**self.status, "ready": self.ready, "budget": {"used": round(used, 4), "limit": self.budget},
+                      "past": past_calls(), "message": message or self.say()}
 
     def start(self, meet, repo, ref):
         if self.closed:
@@ -242,7 +259,9 @@ def read_fields(body, needed, optional=()):
 
 def policy(page):
     """What the page may do: run its own script and style, talk to us, and nothing else."""
-    rules = ["default-src 'none'", "connect-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'"]
+    # img-src and manifest-src are only for a phone's home screen: the icon, and the file with the name
+    rules = ["default-src 'none'", "connect-src 'self'", "img-src 'self'", "manifest-src 'self'",
+             "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'"]
     for tag, inside in re.findall(rb"<(script|style)>(.*?)</\1>", page, re.S):
         rules.append(f"{tag.decode()}-src 'sha256-{base64.b64encode(hashlib.sha256(inside).digest()).decode()}'")
     return "; ".join(rules)
@@ -262,7 +281,7 @@ class Web(BaseHTTPRequestHandler):
         """Is this one of our own names, and if a web page is asking, is it our page? Before anything else is looked at."""
         host, site = self.headers.get("Host", "").lower(), self.headers.get("Sec-Fetch-Site", "same-origin")
         ours = f"{'https' if host.partition(':')[0].endswith('.ts.net') else 'http'}://{host}"
-        if self.command == "GET" and self.path == "/":  # typed, or a link followed: it only gets them the empty page
+        if self.command == "GET" and self.path in FILES:  # typed, or a link followed: it only gets them the empty page
             heads = self.headers.get("Sec-Fetch-Mode"), self.headers.get("Sec-Fetch-Dest")
             site = "same-origin" if site == "none" or heads == ("navigate", "document") else site
         if not OURS.fullmatch(host) or self.headers.get("Origin", ours) != ours or site != "same-origin":
@@ -319,7 +338,7 @@ class Web(BaseHTTPRequestHandler):
             return self.on_loop(self.subhi.said, int(after))
         if does == "POST /call/ask":
             return self.on_loop(self.subhi.ask, *read_fields(body, "text"))
-        if self.path in ("/", "/pair", "/pair/new", "/repos", "/call", "/call/lines", "/call/ask"):
+        if self.path in (*FILES, "/pair", "/pair/new", "/repos", "/call", "/call/lines", "/call/ask"):
             raise Refusal(405, "not_allowed", f"{self.path} doesn't take {self.command}.")
         raise Refusal(404, "not_found", "There is nothing at this address.")
 
@@ -336,8 +355,8 @@ class Web(BaseHTTPRequestHandler):
         try:
             self.path, _, query = self.path.partition("?")
             self.check_sender()
-            if self.command == "GET" and self.path == "/":
-                return 200, PAGE.read_bytes()
+            if self.command == "GET" and self.path in FILES:
+                return 200, (HERE / FILES[self.path][0]).read_bytes()
             return self.route(body, query)
         except Refusal as e:
             return e.http, e.reply
@@ -350,12 +369,12 @@ class Web(BaseHTTPRequestHandler):
     do_GET = do_POST = do_PATCH = do_DELETE = do_PUT = do_HEAD = do_OPTIONS = answer
 
     def reply(self, http, reply):
-        page = isinstance(reply, bytes)
-        body = reply if page else json.dumps(reply).encode()
+        file = isinstance(reply, bytes)
+        body = reply if file else json.dumps(reply).encode()
         self.send_response(http)
-        for name, value in {"Content-Type": "text/html; charset=utf-8" if page else "application/json",
+        for name, value in {"Content-Type": FILES[self.path][1] if file else "application/json",
                             "Content-Length": len(body), "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
-                            "Referrer-Policy": "no-referrer", "Content-Security-Policy": policy(body if page else b"")}.items():
+                            "Referrer-Policy": "no-referrer", "Content-Security-Policy": policy(body if file else b"")}.items():
             self.send_header(name, value)
         if http == 401:
             self.send_header("WWW-Authenticate", "Bearer")
@@ -373,7 +392,7 @@ class Web(BaseHTTPRequestHandler):
 
 
 async def serve(port=PORT, show=None):
-    """Until Ctrl+C. show(address) is called once ready, to open the page: its address has a code to pair with in it."""
+    """Until Ctrl+C. show(address) is called at once, to open the page: its address has a code to pair with in it."""
     token, budget = read_token(), read_budget()
     brain.key()  # stops here if there is none
     ThreadingHTTPServer.request_queue_size = 50  # it drops connections beyond 5 at once otherwise
@@ -385,31 +404,37 @@ async def serve(port=PORT, show=None):
     call.on_quit(quit)
     call.SHOW_WORDS = sys.stdout.isatty()  # never into a log file
     subhi = Subhi(budget)
+    Web.token, Web.subhi, Web.pairing, Web.loop = token, subhi, Pairing(), asyncio.get_running_loop()
+    threading.Thread(target=web.serve_forever, args=(0.1,), daemon=True).start()
+    waking = asyncio.create_task(ready())  # 10 s, or a minute on a busy Mac: the page needn't wait for it
     try:
-        print("getting ready", flush=True)
-        if await call.unless(quit, ready()):
-            Web.token, Web.subhi, Web.pairing, Web.loop = token, subhi, Pairing(), asyncio.get_running_loop()
-            threading.Thread(target=web.serve_forever, args=(0.1,), daemon=True).start()
+        print(f"getting ready, but the page is there already: http://127.0.0.1:{port}", flush=True)
+        person = sys.stdout.isatty()  # a code must never go into a log file
+        code = Web.pairing.new() if show or person else None
+        if person:
+            print(f"Open http://127.0.0.1:{port} here, or your Tailscale address on a phone. If it asks for a code, "
+                  f"type {code}. That works once, for 10 minutes.", flush=True)
+        if show:
+            await asyncio.to_thread(show, f"http://127.0.0.1:{port}/#code={code}")
+        if await call.unless(quit, waking):  # if it failed, that ends the service here
+            subhi.ready = True
             print(f"ready on http://127.0.0.1:{port}, ${spent_this_month():.2f} of ${budget:g} used this month", flush=True)
-            person = sys.stdout.isatty()  # a code must never go into a log file
-            code = Web.pairing.new() if show or person else None
-            if person:
-                print(f"Open http://127.0.0.1:{port} here, or your Tailscale address on a phone. If it asks for a code, "
-                      f"type {code}. That works once, for 10 minutes.", flush=True)
-            if show:
-                await asyncio.to_thread(show, f"http://127.0.0.1:{port}/#code={code}")
             await quit.wait()
-            subhi.closed = True
-            if subhi.busy():
-                print("leaving the call", flush=True)
-                subhi.leave()
-                await asyncio.wait([subhi.task])
-            await asyncio.to_thread(web.shutdown)
+        subhi.closed = True
+        if subhi.busy():
+            print("leaving the call", flush=True)
+            subhi.leave()
+            await asyncio.wait([subhi.task])
     finally:
+        subhi.closed = True
+        web.shutdown()
         web.server_close()
-        if subhi.busy():  # a second Ctrl+C: no goodbyes, but still no browser left behind
+        if subhi.busy():  # a second Ctrl+C, or it couldn't get ready: no goodbyes, but still no browser left behind
             subhi.task.cancel()
             await asyncio.wait([subhi.task])
+    if not subhi.ready:
+        sys.stdout.flush()
+        os._exit(0)  # nothing can interrupt the thread that loads the voice, and Python would wait for it
 
 
 async def ready():

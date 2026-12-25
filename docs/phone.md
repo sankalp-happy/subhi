@@ -23,9 +23,10 @@ Don't use `tailscale funnel`: that would put Subhi on the public internet. To st
 ## 2. Once, on the phone
 
 1. Install Tailscale and sign in to the same account.
-2. Open your address in the browser.
-3. On the Mac's page, press **Add a device**, and type the code it shows on the phone. It works once, for 10 minutes.
-4. Add the page to the home screen, so that it opens like an app.
+2. Open your address in the browser, and add the page to the home screen (on an iPhone: Share, then **Add to Home Screen**). Open it from there: it is called Subhi and opens like an app.
+3. On the Mac's page, press **Add a device**, and type the code it shows into the app on the phone. It works once, for 10 minutes. An iPhone probably keeps the app and the browser apart, so pair the one you will use.
+
+If the Mac sleeps or Subhi restarts, leave the page open: it says so, and carries on by itself once Subhi is back.
 
 A paired phone can put Subhi in a call, read what it hears and spend your credit. If you lose the phone, remove it from Tailscale, delete the `SUBHI_TOKEN` line in `.env` and start Subhi again: every device then has to be paired again.
 
@@ -36,7 +37,7 @@ A shortcut can fill in the link for you. In the Shortcuts app, make one with **S
 1. **URL Encode**: *Shortcut Input*.
 2. **Open URLs**: your address followed by `/?meet=` and then *URL Encoded Text*.
 
-Then, in Meet: share the joining info, pick the shortcut, and press **Send Subhi**.
+Then, in Meet: share the joining info, pick the shortcut, and press **Send Subhi**. The shortcut opens the browser, not the app, so pair the browser too, with a second code.
 
 ## 3. Before a call
 

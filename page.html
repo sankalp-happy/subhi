@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
+<meta name="theme-color" id="tint" content="#fafbfa">
+<meta name="apple-mobile-web-app-title" content="Subhi">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon.png">
+<link rel="apple-touch-icon" href="/icon.png">
 <title>Subhi</title>
 <style>
 :root {
@@ -11,6 +16,7 @@
   --strong: #0b5a43; --on-strong: #fff; --wrong: #a3281a;
   --band: var(--ground); --on-band: var(--ink); --edge: var(--line);
   font: 1rem/1.45 system-ui, sans-serif; color: var(--ink); background: var(--ground);
+  -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
 }
 @media (prefers-color-scheme: dark) {
   :root { --ground: #121715; --ink: #e6ebe8; --soft: #9daaa4; --line: #3a4540; --field: #1b2220;
@@ -21,28 +27,29 @@ body[data-state=waiting_for_admission] { --band: #ffd04a; --on-band: #17201c; --
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; min-height: 100dvh; display: flex; flex-direction: column; }
-h1, p, ol, form { margin: 0; padding: 0; }
-.wide { width: 100%; max-width: 66rem; margin-inline: auto; padding-inline: max(1.25rem, env(safe-area-inset-left)); }
+body { margin: 0; min-height: var(--seen, 100dvh); display: flex; flex-direction: column; }
+h1, h2, p, ol, form { margin: 0; padding: 0; }
+.wide { width: 100%; max-width: 66rem; margin-inline: auto; padding-inline: max(1.25rem, env(safe-area-inset-left)) max(1.25rem, env(safe-area-inset-right)); }
 
 header { background: var(--band); color: var(--on-band); border-bottom: 1px solid var(--edge); }
-header > div { display: grid; grid-template-columns: 1fr auto; gap: 0 1rem; padding-block: 1.25rem 1rem; }
-h1 { font-size: 1.9rem; line-height: 1.15; font-weight: 650; letter-spacing: -.015em; }
+header > div { display: flex; flex-wrap: wrap; gap: 0 1rem; padding-block: max(1.25rem, env(safe-area-inset-top)) 1rem; }
+header [role=status] { flex: 1 1 8rem; min-width: 0; }  /* with large text Leave goes below instead of squeezing it */
+h1 { font-size: 1.9rem; line-height: 1.15; font-weight: 650; letter-spacing: -.015em; overflow-wrap: anywhere; }
 #about { margin-top: .3rem; overflow-wrap: anywhere; }
-#figures { grid-column: 1 / -1; margin-top: .6rem; font-variant-numeric: tabular-nums; }
-#figures span + span { margin-left: 1.25rem; }
+#figures { flex-basis: 100%; margin-top: .6rem; }
+.figures { display: flex; flex-wrap: wrap; gap: 0 1.25rem; font-variant-numeric: tabular-nums; }
 #leave { align-self: start; }
 header button { border-color: currentColor; color: inherit; }
 #offline { background: var(--wrong); color: var(--ground); padding-block: .6rem; }
 
-main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
-form.page { display: grid; grid-template-columns: minmax(0, 34rem); gap: 1.25rem; padding-block: 1.75rem; }
+main { flex: 1; display: flex; flex-direction: column; }
+.page { display: grid; grid-template-columns: minmax(0, 34rem); gap: 1.25rem; padding-block: 1.75rem; }
 label { display: block; font-weight: 600; margin-bottom: .35rem; }
 .hint { color: var(--soft); font-size: .925rem; margin-top: .35rem; }
 input, select, textarea, button { font: inherit; color: inherit; min-height: 2.9rem; border-radius: 6px; }
 input, select, textarea { width: 100%; padding: .6rem .75rem; background: var(--field); border: 1px solid var(--soft); }
 textarea { resize: vertical; display: block; overflow-wrap: anywhere; }
-button { padding: .5rem 1rem; background: none; border: 1px solid var(--soft); cursor: pointer; font-weight: 600; white-space: nowrap; }
+button { padding: .5rem 1rem; background: none; border: 1px solid var(--soft); cursor: pointer; font-weight: 600; }
 button.main { background: var(--strong); border-color: var(--strong); color: var(--on-strong); }
 button.quiet { border: 0; padding: .25rem 0; font-weight: 400; text-decoration: underline; text-underline-offset: .2em; }
 [aria-busy=true] button.main { opacity: .6; }
@@ -50,13 +57,19 @@ button.quiet { border: 0; padding: .25rem 0; font-weight: 400; text-decoration: 
 header :focus-visible { outline-color: currentColor; }
 #code { font-size: 1.6rem; letter-spacing: .2em; max-width: 11rem; font-variant-numeric: tabular-nums; }
 #pick { display: grid; gap: 1.25rem; }
+#past { gap: .35rem; }
+#past h2 { font-size: 1rem; font-weight: 600; }
+#calls { list-style: none; }
+#calls li { display: flex; flex-wrap: wrap; gap: 0 1.25rem; padding-block: .5rem; border-top: 1px solid var(--line); }
+#calls time { min-width: 8.5rem; }
+#calls .figures { color: var(--soft); }
 .said:empty { display: none; }
 .said.wrong { color: var(--wrong); }
 
-/* In a call the transcript scrolls and the rest stays put */
-body.live { height: 100dvh; }
-#call { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-#said { flex: 1; min-height: 8rem; overflow-y: auto; padding-block: 1.1rem; overflow-wrap: anywhere; }
+/* In a call the transcript scrolls and the rest stays put. contain: its length must not make the page longer, but on a
+   small screen or with large text the page may still grow and scroll, so that nothing is out of reach */
+#call { flex: 1; display: flex; flex-direction: column; }
+#said { flex: 1; position: relative; contain: size; min-height: 8rem; overflow-y: auto; padding-block: 1.1rem; overflow-wrap: anywhere; }
 #lines { list-style: none; max-width: 40rem; text-wrap: pretty; }
 #lines b { display: block; font-size: .875rem; font-weight: 400; color: var(--soft); }
 #lines li { margin-top: 1rem; }
@@ -71,8 +84,9 @@ body.live { height: 100dvh; }
 #lines .heard + .heard, #lines .asked + .asked { margin-top: .3rem; }
 #lines .subhi + .subhi, #lines .subhi + .looked, #lines .looked + .looked, #lines .looked + .subhi { margin-top: 0; padding-top: .3rem; }
 .live #dock { border-top: 1px solid var(--line); }
-#dock { padding-block: .9rem .5rem; display: grid; gap: .75rem; }
+#dock { padding-block: .9rem .5rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
 #ask div { display: flex; gap: .5rem; }
+#text { min-width: 0; scroll-margin: .75rem; }
 #dock .row { display: flex; flex-wrap: wrap; gap: .5rem; }
 #switch { display: grid; gap: 1rem; padding-bottom: .5rem; }
 
@@ -92,20 +106,30 @@ footer button { min-height: 2.75rem; }
   #call { display: grid; grid-template-columns: minmax(0, 1fr) 21rem; grid-template-rows: minmax(0, 1fr); gap: 3rem; }
   #call:not(:has(#said:not([hidden]))) { grid-template-columns: 34rem; }
   .live #dock { border: 0; }
-  #dock { align-content: start; padding-block: 1.25rem; overflow-y: auto; margin-inline: -4px; padding-inline: 4px; }
+  #dock { align-content: start; padding-block: 1.25rem; }
 }
-@media (max-height: 30rem) { body.live { height: auto; } }  /* a phone on its side */
+@media (max-height: 30rem) {  /* a phone on its side */
+  header > div { padding-block: max(.6rem, env(safe-area-inset-top)) .5rem; }
+  h1 { font-size: 1.4rem; }
+  #figures { margin-top: 0; }
+}
+@media (max-height: 30rem) and (min-width: 36rem) and (max-width: 51.99rem) {
+  #call { display: grid; grid-template-columns: minmax(0, 1fr) 19rem; grid-template-rows: minmax(0, 1fr); gap: 1.5rem; }
+  #call:not(:has(#said:not([hidden]))) { grid-template-columns: 34rem; }
+  .live #dock { border: 0; }
+  #dock { align-content: start; }
+}
 @media (prefers-reduced-motion: no-preference) { header { transition: background-color .3s, color .3s; } }
 </style>
 </head>
 <body>
 <header><div class="wide">
   <div role="status">
-    <h1 id="state">Subhi</h1>
+    <h1 id="state" tabindex="-1">Subhi</h1>
     <p id="about"></p>
   </div>
   <button id="leave" type="button" hidden>Leave</button>
-  <p id="figures" hidden><span id="minutes"></span><span id="questions"></span><span id="cost"></span></p>
+  <p id="figures" class="figures" hidden><span id="minutes"></span><span id="questions"></span><span id="cost"></span></p>
 </div></header>
 <div id="offline" role="alert" hidden><p class="wide">Can't reach Subhi's service. Is the Mac awake, online and running it? Still trying.</p></div>
 
@@ -140,6 +164,11 @@ footer button { min-height: 2.75rem; }
     <p class="said" role="alert"></p>
     <div><button class="main">Send Subhi</button></div>
   </form>
+
+  <section id="past" class="page wide" aria-labelledby="past-title" hidden>
+    <h2 id="past-title">Past calls</h2>
+    <ol id="calls"></ol>
+  </section>
 
   <div id="call" class="wide" hidden>
     <section id="said" tabindex="0" aria-label="What is said on the call">
@@ -180,16 +209,19 @@ const put = (id, text) => { if ($(id).textContent !== text) $(id).textContent = 
 const LINK = "link";  // chosen to paste one. Saved names start with "saved:", so none can be mistaken for it
 const WHO = {heard: "On the call", asked: "To Subhi", subhi: "Subhi", looked: "Subhi"};
 const STATES = {idle: "Subhi is free", joining: "Joining", waiting_for_admission: "Let Subhi in", in_call: "In the call", ended: "Call over"};
-let state, callId = null, last = 0, turn = 0, loaded = false, offered = "", timer;
+let state, callId = null, last = 0, turn = 0, loaded = false, offered = "", past = "", following = true, at = 0, timer;
 
 async function api(method, path, body) {
   const token = localStorage.token;
   let r, reply;
   try {
-    r = await fetch(path, {method, headers: token ? {Authorization: "Bearer " + token} : {}, body: body && JSON.stringify(body)});
+    // a phone that wakes up can be left waiting for ever on a connection that has died, hence the limit
+    r = await fetch(path, {method, headers: token ? {Authorization: "Bearer " + token} : {}, body: body && JSON.stringify(body),
+                           signal: AbortSignal.timeout(12000)});
     reply = await r.json();
   } catch {
     show("offline", true);
+    loaded = false;  // it may be starting again, with other repos
     throw Error("Can't reach Subhi's service.");
   }
   show("offline", false);
@@ -207,9 +239,9 @@ function unpair(why = "") {
   forgetLines();
   state = null;
   loaded = false;
-  document.body.dataset.state = "";
+  paint("");
   document.body.classList.remove("live");
-  for (const id of ["send", "call", "leave", "figures", "foot", "new-code"]) show(id, false);
+  for (const id of ["send", "past", "call", "leave", "figures", "foot", "new-code"]) show(id, false);
   show("pair", true);
   put("state", "Subhi");
   put("about", "Pair this device to send Subhi to a call.");
@@ -223,8 +255,14 @@ function unpair(why = "") {
   }
 }
 
+function paint(status) {
+  document.body.dataset.state = status;
+  $("tint").content = getComputedStyle(document.body).getPropertyValue("--band").trim();  // the phone's own bar matches ours
+}
+
 function render(s) {
   const live = !["idle", "ended"].includes(s.status), inCall = s.status === "in_call", repo = s.repo || {};
+  const focused = document.activeElement;
   offered = "";  // this device is paired already
   if (live !== state) {
     state = live;
@@ -232,7 +270,7 @@ function render(s) {
     showSwitch(false);
     for (const form of document.forms) tell(form, "");
   }
-  document.body.dataset.state = s.status;
+  paint(s.status);
   document.body.classList.toggle("live", inCall);
   show("pair", false);
   show("send", !live);
@@ -241,20 +279,42 @@ function render(s) {
   show("figures", inCall);
   show("foot", true);
   for (const id of ["said", "ask", "hush"]) show(id, inCall);
+  showPast(live ? [] : s.past);
+  // what was pressed has gone, so go on from the top rather than from nowhere
+  if (focused !== document.body && !focused.getClientRects().length) $("state").focus();
 
-  const failed = s.status === "ended" && s.error && s.error.code !== "repo_failed";
-  put("state", failed ? "Subhi isn't in the call" : s.message === "Subhi is leaving." ? "Leaving" : STATES[s.status]);
+  const failed = s.status === "ended" && s.error && s.error.code !== "repo_failed", waking = s.ready === false;
+  put("state", failed ? "Subhi isn't in the call" : s.status === "idle" && waking ? "Subhi is waking up" : s.message === "Subhi is leaving." ? "Leaving" : STATES[s.status]);
   document.title = $("state").textContent + (s.status === "idle" ? "" : " \u2013 Subhi");
   const name = repo.name || "the project";
   let about = {reading: `Still reading ${name}`, ready: name + (repo.commit ? `, commit ${repo.commit}` : "")}[repo.status] || "";
   if (s.error) about = s.error.message + (repo.status === "ready" ? ` Answering about ${about}.` : "");
   if (s.status === "waiting_for_admission") about = "It is asking to join. Someone on the call has to admit it." + (about && ` ${about}.`);
-  put("about", live ? about : s.status === "idle" ? "Send it to a Google Meet call." : s.message);
-  put("minutes", `${Math.round(s.minutes)} min`);
-  put("questions", `${s.questions} question${s.questions === 1 ? "" : "s"}`);
-  put("cost", `$${s.cost.toFixed(4)}`);
+  if (s.status === "joining" && waking) about = "It is still waking up, so this takes longer." + (about && ` ${about}.`);
+  const free = waking ? "You can already send it to a call." : "Send it to a Google Meet call.";
+  put("about", live ? about : s.status === "idle" ? free : s.message);
+  figuresOf(s).forEach((text, n) => put(["minutes", "questions", "cost"][n], text));
   put("month", `$${s.budget.used.toFixed(2)} of $${s.budget.limit.toFixed(2)} used this month`);
   if (!inCall) forgetLines();
+}
+
+function showPast(calls = []) {
+  show("past", calls.length > 0);
+  if (JSON.stringify(calls) === past) return;
+  past = JSON.stringify(calls);
+  $("calls").replaceChildren(...calls.map(c => {
+    const li = document.createElement("li"), when = document.createElement("time"), figures = document.createElement("span");
+    when.dateTime = c.at;
+    when.textContent = new Date(c.at).toLocaleString([], {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
+    figures.className = "figures";
+    figures.append(...figuresOf(c).map(text => Object.assign(document.createElement("span"), {textContent: text})));
+    li.append(when, " ", figures);
+    return li;
+  }));
+}
+
+function figuresOf(call) {
+  return [`${Math.round(call.minutes)} min`, `${call.questions} question${call.questions === 1 ? "" : "s"}`, `$${call.cost.toFixed(4)}`];
 }
 
 function forgetLines() {
@@ -262,10 +322,10 @@ function forgetLines() {
   show("silence", true);
   callId = null;
   last = 0;
+  following = true;
 }
 
 function addLines(lines) {
-  const box = $("said"), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
   for (const {who, text} of lines) {
     const li = document.createElement("li"), b = document.createElement("b");
     li.className = Object.hasOwn(WHO, who) ? who : "looked";  // a kind this page doesn't know is an aside too
@@ -275,7 +335,15 @@ function addLines(lines) {
   }
   while ($("lines").children.length > 200) $("lines").firstChild.remove();
   if (lines.length) show("silence", false);
-  if (atEnd) box.scrollTop = box.scrollHeight;
+}
+
+// The on-screen keyboard covers part of the page without making it smaller. So we do, and keep what is typed in sight.
+function fit() {
+  const {height, scale} = visualViewport, box = document.activeElement;
+  document.documentElement.style.setProperty("--seen", `${Math.floor(height * scale)}px`);
+  if (!box.form || scale > 1.01 || !document.body.classList.contains("live")) return;
+  scrollTo(0, 0);
+  box.scrollIntoView({block: "nearest"});
 }
 
 function tell(form, text, wrong = false) {
@@ -319,10 +387,11 @@ async function loadProjects() {
     tell($("send"), e.message, true);
     if ($("project").length) return;  // it is tried again, and must not undo what was chosen meanwhile
   }
+  const before = $("project").value || localStorage.project || "";
   $("project").replaceChildren(...names.map(n => new Option(n, "saved:" + n)), new Option("Another public repo", LINK));
-  $("project").value = localStorage.project || "";
+  $("project").value = before;
   if ($("project").selectedIndex < 0) $("project").selectedIndex = 0;
-  $("link").value = localStorage.link || "";
+  $("link").value ||= localStorage.link || "";
   linkOrNot();
 }
 
@@ -405,6 +474,16 @@ $("forget").addEventListener("click", () => {
   localStorage.clear();
   unpair();
 });
+$("said").addEventListener("scroll", () => {  // only going up stops it: the keyboard, by making the box smaller, must not
+  const box = $("said"), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+  following = atEnd || following && box.scrollTop >= at;
+  at = box.scrollTop;
+});
+const follow = new ResizeObserver(() => { if (following) $("said").scrollTop = $("said").scrollHeight; });
+follow.observe($("said"));   // the keyboard came up, or the phone was turned
+follow.observe($("lines"));  // there is a new line
+visualViewport.addEventListener("resize", fit);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => paint(document.body.dataset.state));
 document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
 addEventListener("storage", e => { if (e.key === "token" || e.key === null) location.reload(); });  // paired or forgotten in another tab
 

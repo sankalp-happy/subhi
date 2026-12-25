@@ -168,10 +168,28 @@ def test_page():
                  "script-src 'sha256-", "style-src 'sha256-"):
         assert rule in rules, rules
     assert "unsafe" not in rules and "Referrer-Policy: no-referrer" in heads and "nosniff" in heads, heads
-    assert "innerHTML" not in page and not re.search(r"(src|href)=|https?://(?!meet)", page), "nothing from elsewhere"
+    assert "innerHTML" not in page, "text only"
+    assert not re.search(r'(src|href)=(?!"/(icon.png|manifest.json)")|https?://(?!meet)', page), "nothing from elsewhere"
     for heads in ({"Host": "evil.com"}, {"Origin": "https://evil.com"}, {"Sec_Fetch_Site": "cross-site"},
                   {"Sec_Fetch_Site": "cross-site", "Sec_Fetch_Mode": "navigate", "Sec_Fetch_Dest": "iframe"}):
         assert " 403 " in get_page(**heads), heads
+        assert " 403 " in get_page("/icon.png", **heads) and " 403 " in get_page("/manifest.json", **heads), heads
+
+
+def test_home_screen():
+    """The icon and the name a phone asks for, without a token, when the page is put on its home screen."""
+    for path, kind, start in (("/icon.png", "image/png", b"\x89PNG"), ("/manifest.json", "application/manifest+json", b"{")):
+        for heads in ({}, {"Sec-Fetch-Site": "same-origin"}, {"Sec-Fetch-Site": "none"}):
+            c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=5)
+            c.request("GET", path, headers=heads)
+            r = c.getresponse()
+            body = r.read()
+            assert r.status == 200 and r.headers["Content-Type"] == kind and body.startswith(start), (path, heads, r.status)
+            c.close()
+        expect(405, "POST", path, {}, code="not_allowed")
+        expect(401, "POST", path, {}, token="x", code="unauthorized")
+    manifest = json.loads(body)
+    assert manifest["name"] == "Subhi" and manifest["icons"][0]["src"] in server.FILES and manifest["start_url"] == "/"
 
 
 def pair(code):
@@ -239,6 +257,40 @@ def test_lines():
     assert "Hello" not in kept and "More?" not in kept, "what was said is on disk"
 
 
+# What is hard to read or sticks out of the screen: text below 4.5 to 1 (WCAG AA), or anything that needs scrolling sideways
+LOOK = """() => {
+  const parts = c => c.match(/[\\d.]+/g).map(Number), style = e => getComputedStyle(e);
+  const light = c => parts(c).slice(0, 3).map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
+    .reduce((sum, v, n) => sum + v * [.2126, .7152, .0722][n], 0);
+  const behind = e => parts(style(e).backgroundColor)[3] === 0 ? behind(e.parentElement) : style(e).backgroundColor;
+  const wrong = [...document.querySelectorAll("body *:not(script)")].filter(e => {
+    const says = e.matches("input, select, textarea") || [...e.childNodes].some(n => n.data?.trim());
+    if (!says || !e.getClientRects().length) return false;
+    const [low, high] = [light(style(e).color), light(behind(e))].sort((a, b) => a - b);
+    return (high + .05) / (low + .05) < 4.5 || e.getBoundingClientRect().right > innerWidth + 1;
+  }).map(e => e.outerHTML.slice(0, 80));
+  return document.documentElement.scrollWidth > innerWidth ? [...wrong, "sideways"] : wrong;
+}"""
+
+
+def look(page):
+    """In light and dark, on the smallest phone, and with text twice as large there."""
+    for scheme in "light", "dark":
+        for size in "16px", "32px":
+            page.emulate_media(color_scheme=scheme, reduced_motion="reduce")
+            page.set_viewport_size({"width": 320, "height": 568})
+            page.evaluate("size => document.documentElement.style.fontSize = size", size)
+            page.wait_for_timeout(50)  # let it draw that first, as it would for a person
+            assert not (wrong := page.evaluate(LOOK)), (scheme, size, wrong)
+    page.evaluate("document.documentElement.style.fontSize = ''")
+    page.set_viewport_size({"width": 1280, "height": 720})
+
+
+def in_view(page, id):
+    return page.evaluate("id => { const r = document.getElementById(id).getBoundingClientRect(); "
+                         "return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight; }", id)
+
+
 def test_browser():
     """The page itself, from pairing to leaving."""
     repos.SAVED.write_text('{"one": "~/a", "two": "~/b"}')
@@ -247,18 +299,54 @@ def test_browser():
         page.on("console", lambda m: m.type == "error" and wrong.append(m.text))
         page.on("pageerror", lambda e: wrong.append(str(e)))
         page.set_default_timeout(8000)
+        page.add_init_script("const wait = AbortSignal.timeout; AbortSignal.timeout = () => wait.call(AbortSignal, 1000)")
         page.goto(f"http://127.0.0.1:{PORT}/?meet={LINK}")
+        look(page)
         page.fill("#code", expect(200, "POST", "/pair/new")["code"])
         page.click("#pair button")
         page.wait_for_selector("#send:visible")
         assert page.input_value("#meet") == LINK and page.url.endswith(f"{PORT}/")
         page.select_option("#project", label="one")
-        page.click("#send button")
+        look(page)
+        page.focus("#send button")
+        page.keyboard.press("Enter")
         page.wait_for_selector("#lines :text('<i>Hello</i> from one')")
+        assert page.evaluate("document.activeElement.id") == "state", "the button has gone, and the focus with it"
+        assert page.get_attribute("#tint", "content") == "#0b5a43"
         page.fill("#text", "Does it work?")
         page.press("#text", "Enter")
         page.wait_for_selector("#lines .subhi")
         assert "looked up search 'it'" in page.inner_text("#lines .looked")
+        for long in "https://example.com/" + "a" * 300, *["More?"] * 8:
+            expect(202, "POST", "/call/ask", {"text": long})
+        page.locator("#lines .asked").nth(9).wait_for()
+        look(page)
+        page.focus("#text")
+        for width, height in (375, 700), (375, 330), (320, 260), (667, 375), (667, 180):  # as if a keyboard came up
+            page.set_viewport_size({"width": width, "height": height})
+            page.wait_for_timeout(100)
+            assert in_view(page, "text"), (width, height)
+            assert page.evaluate("$('said').scrollHeight - $('said').scrollTop - $('said').clientHeight") < 2, "not the last line"
+        # and as an iPhone tells of one: the page keeps its size, and only what can be seen of it gets smaller
+        page.set_viewport_size({"width": 375, "height": 700})
+        page.evaluate("Object.defineProperty(visualViewport, 'height', {value: 400, configurable: true}), "
+                      "visualViewport.dispatchEvent(new Event('resize'))")
+        assert page.evaluate("$('text').getBoundingClientRect().bottom + scrollY") < 400
+        page.evaluate("delete visualViewport.height")
+        page.set_viewport_size({"width": 1280, "height": 720})
+        page.evaluate("$('said').scrollTop = 0")  # reading further up: a new line must not pull it down
+        expect(202, "POST", "/call/ask", {"text": "More?"})
+        page.locator("#lines .asked").nth(10).wait_for()
+        assert page.evaluate("$('said').scrollTop") == 0
+        # the service goes away, or a phone wakes up with a dead connection: the page says so, and gets over it by itself
+        page.fill("#text", "half a ques")
+        for broken in (lambda route: route.abort()), (lambda route: None), (lambda route: route.fulfill(status=502, body="")):
+            page.route("**/call", broken)
+            page.wait_for_selector("#offline:visible")
+            page.unroute("**/call")
+            page.wait_for_selector("#offline", state="hidden")
+        assert page.input_value("#text") == "half a ques" and page.locator("#lines .asked").count() == 11
+        wrong.clear()  # the browser's own complaints about those
         page.click("#other")
         page.select_option("#project", label="two")
         page.click("#switch button")
@@ -266,6 +354,8 @@ def test_browser():
         page.click("#leave")
         page.wait_for_selector("#send:visible")
         assert "Subhi was told to leave." in page.inner_text("#about") and not page.query_selector("#lines li")
+        assert 1 <= page.locator("#calls li").count() <= 5 and "2 questions" in page.inner_text("#calls li:first-child")
+        look(page)
         assert not wrong, wrong
         page.evaluate("localStorage.token = 'old'")
         page.reload()
@@ -287,7 +377,8 @@ def test_browser():
 
 
 def test_requests():
-    assert expect(200, "GET")["status"] == "idle"
+    reply = expect(200, "GET")
+    assert reply["status"] == "idle" and reply["ready"] is True and reply["message"] == "Subhi is free.", reply
     for path in ("/page.html", "/server.py", "/pair/", "/call/", "/call/lines/x", "/favicon.ico", "/%2e%2e/.env"):
         expect(404, "GET", path, code="not_found")
     expect(404, "GET", "/call/../.env", code="not_found")
@@ -412,6 +503,15 @@ def test_budget():
     before = server.LEDGER.read_text()
     server.LEDGER.write_text('{"at": "2020-01-01T00:00:00", "cost": 99}\nnot json\n[]\n{"at": "20')
     assert server.spent_this_month() == 0  # another month, and lines that got damaged
+    assert server.past_calls() == []
+    with server.LEDGER.open("w") as f:
+        for n in range(1, 8):
+            entry = {"at": f"2020-01-0{n}T10:00:00", "minutes": n, "questions": n, "cost": 0.01, "text": "Hello"}
+            f.write(json.dumps(entry) + "\n")
+        f.write('{"at": "2020-01-09T10:00:00", "minutes": "x", "questions": 1, "cost": 0}\n')
+    past = expect(200, "GET")["past"]
+    assert [c["minutes"] for c in past] == [7, 6, 5, 4, 3], past
+    assert past[0] == {"at": "2020-01-07T10:00:00", "minutes": 7, "questions": 7, "cost": 0.01}, "nothing else may get out"
     server.LEDGER.write_text(before)
     before = ask("GET")[1]["budget"]
     assert before["limit"] == 1 and before["used"] == round(server.spent_this_month(), 4), before
@@ -500,6 +600,34 @@ def test_stopping():
         assert "pair" not in out and not re.search(r"(?<!\d)\d{6}(?!\d)", out), "a code was printed, and not to a terminal"
 
 
+def test_waking():
+    """The page is there while the voice is still loading, and Ctrl+C needn't wait for that. If it fails, so does the service."""
+    global PORT
+    for way in "slow", "broken":
+        PORT = spare_port()
+        p = subprocess.Popen([sys.executable, __file__, str(DATA), str(PORT), way],
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        try:
+            reply = None
+            for _ in range(500):  # a busy Mac takes its time to start Python
+                time.sleep(0.05)
+                with contextlib.suppress(OSError):
+                    reply = ask("GET")[1]
+                    break
+            assert reply["ready"] is False and "waking up" in reply["message"], reply
+            assert " 200 " in get_page()
+            if way == "slow":
+                p.send_signal(signal.SIGINT)
+            else:  # and a call that was asked for meanwhile is not left behind
+                expect(202, "POST", body={"meet": LINK, "repo": "x"})
+            began = time.monotonic()
+            out, _ = p.communicate(timeout=10)
+        finally:
+            p.kill()
+        assert time.monotonic() - began < 5 and "ready on" not in out, out
+        assert p.returncode == 0 if way == "slow" else p.returncode and "no voice today" in out, (p.returncode, out)
+
+
 async def test_show():
     """What the command that opens the browser is given."""
     shown = []
@@ -544,7 +672,7 @@ async def main():
             await asyncio.sleep(0.01)
             assert not service.done(), service.result()
     TOKEN = server.settings()["SUBHI_TOKEN"]
-    for test in (test_token, test_web_pages, test_page, test_pairing, test_requests, test_links, test_one_call, test_races,
+    for test in (test_token, test_web_pages, test_page, test_home_screen, test_pairing, test_requests, test_links, test_one_call, test_races,
                  test_failures, test_repos, test_lines, test_browser, test_ten_calls, test_budget, test_settings, test_profile):
         began = time.monotonic()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
@@ -557,13 +685,19 @@ async def main():
     assert "Hello" not in out.getvalue() and "More?" not in out.getvalue(), "what was said was printed"
     await test_show()
     print("ok  test_show")
-    for test in test_stopping, test_terminal:
+    for test in test_stopping, test_waking, test_terminal:
         await asyncio.to_thread(test)
         print(f"ok  {test.__name__}")
 
 
-if len(sys.argv) == 3:  # test_stopping's own service, with the same stand-ins
+async def wake_badly():
+    await asyncio.to_thread(time.sleep, 30 if sys.argv[3] == "slow" else 2)
+    raise RuntimeError("no voice today")
+
+
+if len(sys.argv) > 2:  # a service of its own for test_stopping and others, with the same stand-ins
     DATA = Path(sys.argv[1])
+    call.get_ready = wake_badly if sys.argv[3:] else no_wait
     server.ENV, server.LEDGER = DATA / ".env", DATA / "service.jsonl"
     asyncio.run(server.serve(int(sys.argv[2])))
 else:

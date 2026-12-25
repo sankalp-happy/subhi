@@ -1,0 +1,8 @@
+{
+  "name": "Subhi",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#fafbfa",
+  "theme_color": "#fafbfa",
+  "icons": [{"src": "/icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}]
+}
