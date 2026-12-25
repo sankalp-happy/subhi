@@ -6,6 +6,7 @@ from pathlib import Path
 
 import lookup
 
+sys.dont_write_bytecode = True      # an adapter's would look like a file written during a Lookup
 faulthandler.dump_traceback_later(120, exit=True)       # a repo that hangs a Lookup must fail the test, not hang it too
 TRACEWEAVE = Path(os.environ.get("TRACEWEAVE") or Path(__file__).resolve().parents[2] / "traceweave-harness")
 times, opened, ran = [], [], []
